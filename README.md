@@ -2,15 +2,20 @@
 
 Aplikacja iOS (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS.
 
-| AUTO | Pauza | Brak tętna |
+| Ulubione prędkości | AUTO | Ustawienia |
 |---|---|---|
-| <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 130"> | <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Kafel opaski pokazuje brak tętna, AUTO wyłączone"> |
+| <img src="docs/predkosci.png" width="240" alt="Kafle 3, 4, 5 i 6 km/h, wybrane 5"> | <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 130"> | <img src="docs/ustawienia.png" width="240" alt="Prędkość, cel tętna, limit AUTO i ulubione prędkości"> |
+
+| Pauza | Brak tętna |
+|---|---|
+| <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Kafel opaski pokazuje brak tętna, AUTO wyłączone"> |
 
 Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
 - Odczyt prędkości, dystansu, czasu i kalorii z bieżni, zapis treningów w telefonie.
-- Sterowanie: start, pauza, stop, prędkość. Pauza do 30 minut nie kończy treningu.
+- Sterowanie: start, pauza, stop i 4 kafle z ulubionymi prędkościami. Pauza do 30 minut nie kończy treningu.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
+- Ustawienia: prędkość co 0,5 km/h, cel tętna, limit AUTO, ulubione prędkości i historia treningów.
 
 AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tętna, po pauzie lub zatrzymaniu taśmy i po utracie połączenia z bieżnią. Taśma zachowuje wtedy ostatnią prędkość. Aplikacja nie zastępuje klucza bezpieczeństwa.
 

@@ -7,9 +7,9 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
-import type { Workout } from './src/training';
 
 const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
+const short = (value: number) => String(value).replace('.', ',');
 const clock = (seconds: number) => {
   const s = Math.floor(seconds);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -36,7 +36,7 @@ export default function App() {
 function Main() {
   const s = useStore();
   const [picking, setPicking] = useState<Role | null>(null);
-  const [history, setHistory] = useState<Workout[] | null>(null);
+  const [settings, setSettings] = useState(false);
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
   const mainAction = moving ? 'Pauza' : s.paused ? 'Wznów' : 'Start';
@@ -47,8 +47,8 @@ function Main() {
       <View style={styles.row}>
         <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
         <Device role="band" label="Opaska" onPress={setPicking} />
-        <Tile style={styles.chip} label="Historia treningów" onPress={() => setHistory(loadWorkouts())}>
-          <Text style={styles.chipText}>Historia</Text>
+        <Tile style={styles.chip} label="Ustawienia" onPress={() => setSettings(true)}>
+          <Text style={styles.chipText}>Ustawienia</Text>
         </Tile>
       </View>
 
@@ -63,21 +63,23 @@ function Main() {
         <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} />
         <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} />
         <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
+        <Stat label="Prędkość, km/h" value={decimal(s.speed)} wide />
       </View>
 
-      <Adjust
-        label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
-        note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
-        disabled={!connected || !moving} onChange={store.changeSpeed}
-      />
-      <Adjust
-        label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
-        onChange={store.changeTargetHr}
-      />
-      <Adjust
-        label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
-        onChange={store.changeLimit}
-      />
+      <View style={[styles.row, styles.favorites]}>
+        {s.favorites.map((kmh, i) => {
+          const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
+          return (
+            <Tile
+              key={i} style={[styles.favorite, active && { backgroundColor: colors.text }]}
+              label={`Prędkość ${short(kmh)} km/h`} selected={active}
+              disabled={!connected || !moving} onPress={() => store.setSpeed(kmh)}
+            >
+              <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
+            </Tile>
+          );
+        })}
+      </View>
 
       <Tile
         style={[styles.action, s.auto && { backgroundColor: colors.auto }]}
@@ -87,7 +89,11 @@ function Main() {
         <Text style={[styles.actionText, s.auto && { color: colors.background }]}>
           {s.auto ? `AUTO: utrzymuję ${s.targetHr}` : 'AUTO wyłączone'}
         </Text>
-        {!s.auto && s.hr === null && <Text style={styles.label}>Wymaga tętna z opaski</Text>}
+        <Text style={[styles.label, s.auto && { color: colors.background }]}>
+          {s.auto ? `Limit ${short(s.limit)} km/h`
+            : s.hr === null ? 'Wymaga tętna z opaski'
+            : `Cel ${s.targetHr} ud./min, limit ${short(s.limit)} km/h`}
+        </Text>
       </Tile>
 
       <View style={styles.row}>
@@ -106,7 +112,7 @@ function Main() {
       </View>
 
       {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
-      {history && <History workouts={history} onClose={() => setHistory(null)} />}
+      {settings && <Settings onClose={() => setSettings(false)} />}
     </SafeAreaView>
   );
 }
@@ -143,11 +149,18 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
   );
 }
 
-function Stat({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+function Stat({ label, value, color = colors.text, wide }: {
+  label: string;
+  value: string;
+  color?: string;
+  wide?: boolean;
+}) {
   // Two rows of large numbers, or one row on short screens such as iPhone SE.
   const tall = useWindowDimensions().height >= 800;
   return (
-    <View style={[styles.tile, styles.stat, tall && styles.statTall]} accessible accessibilityLabel={`${label}: ${value}`}>
+    <View
+      style={[styles.tile, styles.stat, tall && styles.statTall, wide && styles.statWide]} accessible accessibilityLabel={`${label}: ${value}`}
+    >
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
       <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
     </View>
@@ -240,10 +253,37 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
   );
 }
 
-function History({ workouts, onClose }: { workouts: Workout[]; onClose: () => void }) {
+function Settings({ onClose }: { onClose: () => void }) {
+  const s = useStore();
+  const [workouts] = useState(loadWorkouts);
   return (
-    <Sheet title="Historia treningów" onClose={onClose}>
+    <Sheet title="Ustawienia" onClose={onClose}>
       <FlatList
+        ListHeaderComponent={
+          <View style={styles.settings}>
+            <Adjust
+              label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
+              note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
+              disabled={s.links.treadmill !== 'on' || s.speed === 0} onChange={store.changeSpeed}
+            />
+            <Adjust
+              label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
+              onChange={store.changeTargetHr}
+            />
+            <Adjust
+              label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
+              onChange={store.changeLimit}
+            />
+            <Text style={styles.section} accessibilityRole="header">Ulubione prędkości</Text>
+            {s.favorites.map((kmh, i) => (
+              <Adjust
+                key={i} label={`Kafel ${i + 1}`} unit="km/h" value={decimal(kmh)}
+                onChange={(direction) => store.changeFavorite(i, direction)}
+              />
+            ))}
+            <Text style={styles.section} accessibilityRole="header">Historia treningów</Text>
+          </View>
+        }
         data={workouts} keyExtractor={(w) => String(w.startedAt)}
         ListEmptyComponent={<Text style={styles.hint}>Tu pojawią się treningi zapisane z bieżni.</Text>}
         renderItem={({ item: w }) => (
@@ -292,9 +332,15 @@ const styles = StyleSheet.create({
   stats: { flexWrap: 'wrap' },
   stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
   statTall: { flexBasis: '40%' },
+  statWide: { flexBasis: '100%' },
   statValue: { fontSize: 28, fontFamily: fonts.bold },
   statValueTall: { fontSize: 54, lineHeight: 56 },
-  adjust: { flex: 1 },
+  favorites: { flex: 1, flexWrap: 'wrap', alignContent: 'stretch' },
+  favorite: { flexGrow: 1, flexBasis: '40%', minHeight: 60 },
+  favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
+  settings: { gap: 10, marginBottom: 10 },
+  section: { color: colors.text, fontSize: 20, fontFamily: fonts.bold, marginTop: 14 },
+  adjust: { height: 88 },
   step: { flex: 1 },
   stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontFamily: fonts.medium },
   value: { flex: 1.3 },

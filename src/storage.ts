@@ -6,6 +6,8 @@ export type Settings = {
   devices: { treadmill?: SavedDevice; band?: SavedDevice };
   targetHr: number;
   limit: number;
+  /** Speeds of the tiles on the main screen, km/h. */
+  favorites: number[];
 };
 
 const settingsFile = new File(Paths.document, 'settings.json');

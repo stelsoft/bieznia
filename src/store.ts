@@ -27,7 +27,7 @@ type State = Settings & {
 };
 
 let state: State = {
-  devices: {}, targetHr: 130, limit: 8,
+  devices: {}, targetHr: 130, limit: 8, favorites: [3, 4, 5, 6],
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -55,9 +55,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit } = state;
+  const { devices, targetHr, limit, favorites } = state;
   try {
-    saveSettings({ devices, targetHr, limit });
+    saveSettings({ devices, targetHr, limit, favorites });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -256,10 +256,12 @@ function halt(paused: boolean) {
 }
 
 /** One tap on a tile: the next half of km/h up or down. */
-export function changeSpeed(direction: 1 | -1) {
+export const changeSpeed = (direction: 1 | -1) => setSpeed(halfStep(state.wanted ?? state.speed, direction));
+
+export function setSpeed(kmh: number) {
   if (state.speed === 0) return;
   if (state.auto) stopAuto('Zmieniono prędkość ręcznie. Prędkość automatyczna wyłączona.');
-  want(clampSpeed(halfStep(state.wanted ?? state.speed, direction), state.range));
+  want(clampSpeed(kmh, state.range));
   // Send a series of quick taps as one command.
   clearTimeout(speedTimer);
   speedTimer = setTimeout(() => {
@@ -275,6 +277,11 @@ export const changeTargetHr = (direction: 1 | -1) =>
 
 export const changeLimit = (direction: 1 | -1) =>
   setSettings({ limit: clampSpeed(halfStep(state.limit, direction), state.range) });
+
+export const changeFavorite = (index: number, direction: 1 | -1) =>
+  setSettings({
+    favorites: state.favorites.map((f, i) => (i === index ? clampSpeed(halfStep(f, direction), state.range) : f)),
+  });
 
 // ---- Automatic speed ----
 
