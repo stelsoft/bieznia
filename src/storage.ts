@@ -13,7 +13,7 @@ export type Settings = {
   keepAwake: boolean;
   /** Seconds without a touch before the screen dims, 0 for never. */
   dimAfter: number;
-  /** How much darker the dimmed screen is, %. */
+  /** By how much the phone brightness goes down, %. */
   dimLevel: number;
 };
 

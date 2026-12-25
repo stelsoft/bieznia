@@ -1,3 +1,4 @@
+import * as Brightness from 'expo-brightness';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -71,9 +72,26 @@ function Main() {
   useEffect(() => {
     setDimmed(false);
     if (!dimAfter) return;
-    const timer = setTimeout(() => setDimmed(true), dimAfter * 1000);
+    const timer = setTimeout(() => setDimmed(AppState.currentState === 'active'), dimAfter * 1000);
     return () => clearTimeout(timer);
   }, [dimAfter, touches, message]);
+  // iOS changes the brightness of the whole phone, so other apps must get the previous one back.
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', () => setTouches((n) => n + 1));
+    return () => listener.remove();
+  }, []);
+  useEffect(() => {
+    if (!dimmed) return;
+    const dimming = Brightness.getBrightnessAsync().then(async (before) => {
+      await Brightness.setBrightnessAsync(before * (1 - s.dimLevel / 100));
+      return before;
+    });
+    return () => {
+      dimming.then((before) => (Platform.OS === 'android'
+        ? Brightness.restoreSystemBrightnessAsync()
+        : Brightness.setBrightnessAsync(before))).catch(() => {});
+    };
+  }, [dimmed, s.dimLevel]);
 
   return (
     <SafeAreaView
@@ -167,7 +185,6 @@ function Main() {
         </View>
       </View>
 
-      {dimmed && <View style={[styles.dim, { opacity: s.dimLevel / 100 }]} />}
       {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
     </SafeAreaView>
@@ -526,7 +543,6 @@ const styles = StyleSheet.create({
   part: { gap: 10 },
   side: { flex: 1 },
   fillRows: { flex: 1, alignContent: 'stretch' },
-  dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000', pointerEvents: 'none' },
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },

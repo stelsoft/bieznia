@@ -16,7 +16,7 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 - Sterowanie: start, pauza, stop, 4 kafle z ulubionymi prędkościami oraz − i + z ustawianym krokiem. Przyciski zależą od stanu bieżni: START, potem PAUZA i STOP, a w pauzie WZNÓW i STOP. Naciśnięty przycisk jest zablokowany do odpowiedzi bieżni. STOP kończy trening i zeruje ekran, pauza do 30 minut nie. Zatrzymanie pilotem kończy trening po minucie.
 - Dystans co 0,01 km: między skokami licznika bieżni (np. co 0,1 km) aplikacja liczy go z prędkości. Tak samo dziesiąte części kalorii i milisekundy to wyliczenie między odczytami bieżni.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
-- Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, ekran zawsze włączony z przyciemnieniem po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
+- Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
 - Układ pionowy i poziomy.
 
 AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tętna, po pauzie lub zatrzymaniu taśmy i po utracie połączenia z bieżnią. Taśma zachowuje wtedy ostatnią prędkość. Aplikacja nie zastępuje klucza bezpieczeństwa.
