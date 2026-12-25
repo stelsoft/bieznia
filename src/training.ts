@@ -41,13 +41,17 @@ export type Workout = {
   counted: number;
   sinceCount: number;
   kcal: number;
+  /** Calories confirmed by the treadmill counter, and the distance at which it last changed. */
+  countedKcal: number;
+  kcalAt: number;
   hrSum: number;
   hrCount: number;
   hrMax: number;
 };
 
 export const newWorkout = (startedAt: number): Workout => ({
-  startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0, kcal: 0, hrSum: 0, hrCount: 0, hrMax: 0,
+  startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0,
+  kcal: 0, countedKcal: 0, kcalAt: 0, hrSum: 0, hrCount: 0, hrMax: 0,
 });
 
 // The treadmill resets its counters on every start, so a drop means counting from zero again.
@@ -63,13 +67,24 @@ export function addToWorkout(
   const reset = (now.distance ?? 0) < (before.distance ?? 0);
   const counted = (reset ? w.distance : w.counted) + step;
   const sinceCount = reset || step ? 0 : w.sinceCount + (speed / 3.6) * seconds;
+  const distance = Math.max(w.distance, counted + sinceCount);
+
+  // Whole calories come from the treadmill, the tenths from the metres walked at the rate so far.
+  const kcalStep = now.kcal === undefined ? 0 : gained(before.kcal, now.kcal);
+  const kcalReset = (now.kcal ?? 0) < (before.kcal ?? 0);
+  const countedKcal = (kcalReset ? w.kcal : w.countedKcal) + kcalStep;
+  const kcalAt = kcalReset || kcalStep ? distance : w.kcalAt;
+  const perMetre = countedKcal && kcalAt ? countedKcal / kcalAt : 0.06;
+  const tenths = now.kcal === undefined ? 0 : Math.min(0.9, (distance - kcalAt) * perMetre);
   return {
     ...w,
     duration: w.duration + (now.elapsed !== undefined ? gained(before.elapsed, now.elapsed) : speed > 0 ? seconds : 0),
-    distance: Math.max(w.distance, counted + sinceCount),
+    distance,
     counted,
     sinceCount,
-    kcal: w.kcal + (now.kcal !== undefined ? gained(before.kcal, now.kcal) : 0),
+    kcal: Math.max(w.kcal, countedKcal + tenths),
+    countedKcal,
+    kcalAt,
     hrSum: w.hrSum + (bpm ?? 0),
     hrCount: w.hrCount + (bpm ? 1 : 0),
     hrMax: Math.max(w.hrMax, bpm ?? 0),

@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
@@ -65,9 +65,9 @@ function Main() {
       )}
 
       <View style={[styles.row, styles.wrap]}>
-        <Stat label="Czas" value={clock(s.workout?.duration ?? 0)} />
+        <Time key={s.workout?.startedAt} duration={s.workout?.duration ?? 0} running={moving} />
         <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
-        <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} color={colors.kcal} />
+        <Stat label="Kalorie" value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
         <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
       </View>
 
@@ -88,6 +88,7 @@ function Main() {
       <Adjust
         label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
         note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
+        reached={s.wanted === null || s.auto}
         disabled={!canSteer} onChange={store.changeSpeed}
       />
 
@@ -184,22 +185,54 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
   );
 }
 
-function Stat({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+/** The treadmill counts whole seconds. In between, this clock runs by itself, but never past the next second. */
+function Time({ duration, running }: { duration: number; running: boolean }) {
+  const [shown, setShown] = useState(duration);
+  useEffect(() => {
+    const from = Date.now();
+    const update = () => {
+      // The Android service keeps timers running in the background, where nobody sees the clock.
+      if (AppState.currentState !== 'active') return;
+      setShown((was) => Math.max(was, duration + Math.min(0.999, (Date.now() - from) / 1000)));
+    };
+    if (!running) {
+      setShown((was) => Math.max(was, duration));
+      return;
+    }
+    const timer = setInterval(update, 47);
+    return () => clearInterval(timer);
+  }, [duration, running]);
+  return (
+    <Stat label="Czas" value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+  );
+}
+
+function Stat({ label, value, small, color = colors.text }: {
+  label: string;
+  value: string;
+  small?: string;
+  color?: string;
+}) {
   // Two rows of large numbers, or one row on short screens such as iPhone SE.
   const tall = useWindowDimensions().height >= 800;
   return (
     <View style={[styles.tile, styles.stat, tall && styles.statTall]} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-      <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      <View style={styles.statRow}>
+        <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        {small && <Text style={[styles.label, tall && styles.smallTall]}>{small}</Text>}
+      </View>
     </View>
   );
 }
 
-function Adjust({ label, unit, value, note, disabled, onChange }: {
+function Adjust({ label, unit, value, note, reached, disabled, onChange }: {
   label: string;
   unit: string;
   value: string;
   note?: string;
+  /** False until the belt gets to the speed shown. */
+  reached: boolean;
   disabled?: boolean;
   onChange: (direction: 1 | -1) => void;
 }) {
@@ -210,7 +243,7 @@ function Adjust({ label, unit, value, note, disabled, onChange }: {
       </Tile>
       <View style={[styles.tile, styles.value]} accessible accessibilityLabel={`${label}: ${value} ${unit}`}>
         <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{note ?? `${label}, ${unit}`}</Text>
-        <Text style={styles.valueText} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        <Text style={[styles.valueText, !reached && { color: colors.muted }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       </View>
       <Tile style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
         <Text style={styles.stepText}>+</Text>
@@ -360,7 +393,7 @@ function Settings({ onClose }: { onClose: () => void }) {
                   śr. {decimal((w.distance / w.duration) * 3.6)} km/h
                 </Text>
               )}
-              <Text style={[styles.result, { color: colors.kcal }]}>{w.kcal} kcal</Text>
+              <Text style={[styles.result, { color: colors.kcal }]}>{decimal(w.kcal)} kcal</Text>
               {w.hrCount > 0 && (
                 <Text style={[styles.result, { color: colors.heart }]}>
                   tętno śr. {Math.round(w.hrSum / w.hrCount)}, maks. {w.hrMax}
@@ -408,7 +441,9 @@ const styles = StyleSheet.create({
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
   stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
   statTall: { flexBasis: '40%' },
-  statValue: { fontSize: 28, fontFamily: fonts.bold },
+  statRow: { flexDirection: 'row', alignItems: 'baseline', maxWidth: '100%' },
+  smallTall: { fontSize: 18 },
+  statValue: { flexShrink: 1, fontSize: 28, fontFamily: fonts.bold },
   statValueTall: { fontSize: 54, lineHeight: 56 },
   favorites: { flex: 1, flexWrap: 'wrap', alignContent: 'stretch' },
   favorite: { flexGrow: 1, flexBasis: '40%', minHeight: 60 },

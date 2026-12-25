@@ -423,6 +423,8 @@ function runAuto(now: number) {
 // ---- Incoming data ----
 
 let data: ftms.TreadmillData = {};
+/** Counters before the workout. The treadmill may start counting before the belt moves. */
+let rest: ftms.TreadmillData | undefined;
 let lastPacketAt = 0;
 let lastMovingAt = 0;
 let savedAt = 0;
@@ -435,9 +437,15 @@ function onTreadmillData(bytes: number[]) {
   const speed = data.speed ?? 0;
   const wasMoving = state.speed > 0;
   const seconds = lastPacketAt ? Math.min(5, (now - lastPacketAt) / 1000) : 0;
+  if (!lastPacketAt) {
+    // Names only, the values stay on the phone.
+    Sentry.logger.info('treadmill: fields', { fields: Object.keys(data).join(' ') });
+  }
   lastPacketAt = now;
 
   if (now - (hrSamples.at(-1)?.at ?? 0) > 10_000 && state.hr !== null) set({ hr: null });
+  // A belt that is still changing its speed is on the way to the wanted one.
+  if (speed !== state.speed) wantedAt = now;
   const reached = state.wanted !== null && (Math.abs(speed - state.wanted) < 0.05 || now - wantedAt > 10_000);
   set({ speed, wanted: reached ? null : state.wanted });
 
@@ -455,13 +463,14 @@ function onTreadmillData(bytes: number[]) {
     set({ auto: false, wanted: null });
   }
 
+  if (!state.workout && speed === 0) rest ??= data;
   const workout = state.workout ?? (speed > 0 ? newWorkout(now) : null);
   if (workout) {
     if (!state.workout) keepAlive(true);
     // Without this a treadmill switched off at the end would keep the Android service running.
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
-    set({ workout: addToWorkout(workout, before, data, speed > 0 ? state.hr : null, seconds) });
+    set({ workout: addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds) });
     if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
   }
   if (state.auto) runAuto(now);
@@ -481,6 +490,7 @@ function persistWorkout() {
 function finishWorkout() {
   clearTimeout(silenceTimer);
   ending = false;
+  rest = data;
   persistWorkout();
   set({ workout: null, paused: false });
   keepAlive(false);

@@ -79,7 +79,8 @@ test('workout follows treadmill counters, also after a reset', () => {
   w = addToWorkout(w, { distance: 100, elapsed: 60, kcal: 5 }, { speed: 6, distance: 110, elapsed: 66, kcal: 6 }, 130, 1);
   w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
   assert.deepEqual(w, {
-    startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0, kcal: 6, hrSum: 250, hrCount: 2, hrMax: 130,
+    startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0,
+    kcal: 6, countedKcal: 6, kcalAt: 112, hrSum: 250, hrCount: 2, hrMax: 130,
   });
   assert.equal(addToWorkout(newWorkout(0), {}, { speed: 3.6 }, null, 2).distance, 2);
 });
@@ -103,4 +104,22 @@ test('distance grows between the 100 m steps of the treadmill counter', () => {
     assert.equal(after.distance, w.distance);
     assert.ok(addToWorkout(after, { distance: 0 }, { speed: 6, distance: 0 }, null, 1).distance > w.distance);
   }
+});
+
+test('calories grow by tenths between the whole ones of the treadmill', () => {
+  let w = newWorkout(0);
+  let before = {};
+  const seen = new Set<string>();
+  for (let s = 1; s <= 900; s++) {
+    const burned = s * 0.09;
+    const now = { speed: 6, distance: Math.floor(s / 0.6), kcal: Math.floor(burned) };
+    const next = addToWorkout(w, before, now, null, 1);
+    assert.ok(next.kcal >= w.kcal, 'never goes back');
+    assert.ok(Math.floor(next.kcal) === now.kcal, `${next.kcal}, treadmill ${now.kcal}`);
+    if (burned > 5) assert.ok(Math.abs(next.kcal - burned) < 0.25, `${next.kcal} instead of ${burned}`);
+    seen.add(next.kcal.toFixed(1));
+    [w, before] = [next, now];
+  }
+  assert.ok(seen.size > 400);
+  assert.equal(addToWorkout(newWorkout(0), {}, { speed: 6 }, null, 60).kcal, 0);
 });

@@ -222,3 +222,45 @@ test('start: waits for the answer, then for the belt', () => {
   mock.timers.tick(10_000);
   assert.equal(store.useStore().starting, false);
 });
+
+test('workout time matches the treadmill, which counts from the start command', () => {
+  // Speed and elapsed time (bit 10).
+  const packet = (kmh: number, s: number) =>
+    receive('2acd', [0, 4, (kmh * 100) & 0xff, (kmh * 100) >> 8, s & 0xff, s >> 8]);
+  const duration = () => store.useStore().workout?.duration;
+  packet(3, 300);
+  store.stop();
+  answer(HALT, OK);
+  packet(0, 300);
+  assert.equal(store.useStore().workout, null);
+
+  store.start();
+  answer(7, OK);
+  for (const s of [0, 1, 2, 3]) packet(0, s);
+  packet(1, 4);
+  assert.equal(duration(), 4);
+  packet(1, 5);
+  assert.equal(duration(), 5);
+  store.stop();
+  answer(HALT, OK);
+  packet(0, 6);
+
+  // The first packet of the next workout can still carry the old counter.
+  packet(1, 6);
+  assert.equal(duration(), 0);
+  packet(1, 1);
+  assert.equal(duration(), 1);
+});
+
+test('the wanted speed waits as long as the belt is still changing its speed', () => {
+  store.setSpeed(8);
+  const now = Date.now();
+  const clock = mock.method(Date, 'now', () => now + 9_000);
+  belt(5);
+  clock.mock.mockImplementation(() => now + 18_000);
+  belt(7);
+  assert.equal(store.useStore().wanted, 8);
+  belt(8);
+  assert.equal(store.useStore().wanted, null);
+  clock.mock.restore();
+});
