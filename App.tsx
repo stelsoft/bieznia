@@ -331,6 +331,7 @@ const fonts = { medium: 'Oxanium-Medium', bold: 'Oxanium-Bold', extraBold: 'Oxan
 const colors = {
   background: '#0b0f1a',
   tile: '#1a2233',
+  button: '#2d3956',
   text: '#ffffff',
   muted: '#a9b4c8',
   heart: '#ff7a85',
@@ -360,10 +361,11 @@ const styles = StyleSheet.create({
   favorite: { flexGrow: 1, flexBasis: '40%', minHeight: 60 },
   favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
   wrap: { flexWrap: 'wrap' },
-  setting: { flexGrow: 1, flexBasis: '40%', padding: 6, gap: 4 },
+  setting: { flexGrow: 1, flexBasis: '40%', padding: 10, gap: 6 },
   settingRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
-  settingStep: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.background },
-  settingStepText: { color: colors.text, fontSize: 30, lineHeight: 34, fontFamily: fonts.medium },
+  settingStep: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.button },
+  // System font: Oxanium is embedded only in heavier weights.
+  settingStepText: { color: colors.text, fontSize: 28, lineHeight: 32, fontWeight: '300' },
   settingValue: { flex: 1, textAlign: 'center', fontSize: 26, fontFamily: fonts.bold },
   settings: { gap: 10, marginBottom: 10 },
   section: { color: colors.text, fontSize: 20, fontFamily: fonts.bold, marginTop: 14 },
