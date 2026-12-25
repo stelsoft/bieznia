@@ -19,11 +19,16 @@
     },
     "android": {
       "package": "pl.stelsoft.bieznia",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#0b0f1a"
+      },
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.WRITE_SETTINGS"
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.ACTIVITY_RECOGNITION"
       ],
       "permissions": [
         "android.permission.FOREGROUND_SERVICE",
@@ -33,6 +38,12 @@
       ]
     },
     "plugins": [
+      [
+        "expo-sensors",
+        {
+          "motionPermission": false
+        }
+      ],
       [
         "react-native-ble-manager",
         {

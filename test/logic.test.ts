@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed, shortUuid } from '../src/ftms.ts';
+import { isUpsideDown } from '../src/tilt.ts';
 import { addToWorkout, AUTO_INTERVAL, clampSpeed, newWorkout, nextAutoSpeed, type HrSample } from '../src/training.ts';
 
 test('treadmill data: speed, distance, energy, time', () => {
@@ -140,4 +141,15 @@ test('.9 kcal stays as long as the other tenths, also after changes of speed', (
   }
   const ratio = shown.nine / (shown.other / 9);
   assert.ok(ratio > 0.8 && ratio < 1.2, `.9 stays ${ratio.toFixed(2)} times as long`);
+});
+
+test('phone upside down: standing, leaning, on its side, flat', () => {
+  assert.equal(isUpsideDown(false, 0, 1), true);
+  assert.equal(isUpsideDown(false, 0.1, 0.4), true, 'leaning back on the console');
+  assert.equal(isUpsideDown(true, 0, -1), false);
+  assert.equal(isUpsideDown(true, -1, 0.1), false, 'on its side');
+  for (const was of [true, false]) {
+    assert.equal(isUpsideDown(was, 0.02, 0.05), was, 'flat');
+    assert.equal(isUpsideDown(was, 0.7, 0.7), was, 'half way');
+  }
 });

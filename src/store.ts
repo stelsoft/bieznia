@@ -30,11 +30,13 @@ type State = Settings & {
   starting: boolean;
   workout: Workout | null;
   message: string | null;
+  /** The phone stands on its top edge. */
+  upsideDown: boolean;
 };
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3,
-  keepAwake: true, dimAfter: 0, dimLevel: 70, upsideDown: false,
+  keepAwake: true, dimAfter: 0, dimLevel: 70,
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -42,7 +44,7 @@ let state: State = {
   found: [],
   range: ftms.DEFAULT_RANGE,
   speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, starting: false,
-  workout: null, message: null,
+  workout: null, message: null, upsideDown: false,
 };
 
 const listeners = new Set<() => void>();
@@ -64,9 +66,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel, upsideDown } = state;
+  const { devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel, upsideDown });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -89,6 +91,10 @@ function fail(message: string, extra?: Record<string, unknown>, title = message)
 }
 
 const cause = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e));
+
+export const setUpsideDown = (upsideDown: boolean) => {
+  if (upsideDown !== state.upsideDown) set({ upsideDown });
+};
 
 export const dismissMessage = () => set({ message: null });
 
@@ -381,8 +387,6 @@ export const changeFavorite = (index: number, direction: 1 | -1) =>
   });
 
 export const toggleKeepAwake = () => setSettings({ keepAwake: !state.keepAwake });
-
-export const toggleUpsideDown = () => setSettings({ upsideDown: !state.upsideDown });
 
 const DIM_AFTER = [0, 5, 10, 15, 30, 60, 120, 300];
 const DIM_LEVEL = [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 97];

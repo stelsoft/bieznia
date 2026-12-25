@@ -1,6 +1,8 @@
 import * as Sentry from '@sentry/react-native';
 import * as Brightness from 'expo-brightness';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { Accelerometer } from 'expo-sensors';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useEffect, useState } from 'react';
@@ -12,6 +14,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { loadWorkouts } from './src/storage';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
+import { isUpsideDown } from './src/tilt';
 
 const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
 const short = (value: number) => String(value).replace('.', ',');
@@ -33,7 +36,7 @@ const BLUETOOTH: Partial<Record<BleState, string>> = {
 /** The current touch lights up the dimmed screen. Only belt controls react to it as well. */
 let wakingTouch = false;
 
-/** Turns a full-screen view upside down with its padding. On its side a phone turns the picture by itself. */
+/** Turns a full-screen view upside down with its padding: iPhones without a home button never do it by themselves. */
 function useFlip(upright = false) {
   const { upsideDown } = useStore();
   const { width, height } = useWindowDimensions();
@@ -48,6 +51,26 @@ export default function App() {
   useEffect(() => {
     store.begin();
   }, []);
+  useEffect(() => {
+    let turned = false;
+    Accelerometer.setUpdateInterval(500);
+    const listener = Accelerometer.addListener(({ x, y }) => {
+      const before = turned;
+      // iOS reports gravity with the opposite sign than Android.
+      turned = isUpsideDown(turned, x, Platform.OS === 'ios' ? y : -y);
+      // Twice in a row, so that a jolt does not turn the picture.
+      if (turned === before) store.setUpsideDown(turned);
+    });
+    return () => listener.remove();
+  }, []);
+  // The system would leave the picture on its side after a turn through that position.
+  useEffect(() => {
+    if (!upsideDown) return;
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    return () => {
+      ScreenOrientation.unlockAsync().catch(() => {});
+    };
+  }, [upsideDown]);
   return (
     <SafeAreaProvider>
       <StatusBar style="light" hidden={upsideDown} />
@@ -382,15 +405,6 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
   );
 }
 
-function Toggle({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  return (
-    <Tile style={[styles.item, styles.toggle]} label={label} selected={on} onPress={onPress}>
-      <Text style={styles.itemText}>{label}</Text>
-      <Text style={[styles.itemText, { color: on ? colors.start : colors.muted }]}>{on ? 'tak' : 'nie'}</Text>
-    </Tile>
-  );
-}
-
 function Sheet({ title, upright, action, onClose, children }: {
   title: string;
   /** The keyboard never turns upside down, so neither does a sheet with a text field in use. */
@@ -399,6 +413,7 @@ function Sheet({ title, upright, action, onClose, children }: {
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const { upsideDown } = useStore();
   const { flip, top, bottom, left, right } = useFlip(upright);
   const { width, height } = useWindowDimensions();
   const sides = { paddingLeft: 20 + left, paddingRight: 20 + right };
@@ -409,7 +424,7 @@ function Sheet({ title, upright, action, onClose, children }: {
   return (
     <Modal
       animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}
-      supportedOrientations={['portrait', 'landscape']}
+      supportedOrientations={upsideDown ? ['portrait'] : ['portrait', 'landscape']}
     >
       <View style={[styles.screen, styles.sheet, sides, bars, flip]}>
         <View style={styles.header}>
@@ -605,8 +620,15 @@ function Settings({ onClose }: { onClose: () => void }) {
               </View>
             ))}
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
-            <Toggle label="Obraz do góry nogami" on={s.upsideDown} onPress={store.toggleUpsideDown} />
-            <Toggle label="Ekran zawsze włączony" on={s.keepAwake} onPress={store.toggleKeepAwake} />
+            <Tile
+              style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
+              onPress={store.toggleKeepAwake}
+            >
+              <Text style={styles.itemText}>Ekran zawsze włączony</Text>
+              <Text style={[styles.itemText, { color: s.keepAwake ? colors.start : colors.muted }]}>
+                {s.keepAwake ? 'tak' : 'nie'}
+              </Text>
+            </Tile>
             {s.keepAwake && (
               <View style={styles.row}>
                 <Setting
