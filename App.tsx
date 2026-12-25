@@ -294,6 +294,10 @@ function Settings({ onClose }: { onClose: () => void }) {
                 label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
                 onChange={store.changeLimit}
               />
+              <Setting
+                label="Krok przycisków − i +" unit="km/h" value={decimal(s.speedStep)} color={colors.speed}
+                onChange={store.changeSpeedStep}
+              />
             </View>
             <Text style={styles.section} accessibilityRole="header">Ulubione prędkości</Text>
             <View style={[styles.row, styles.wrap]}>

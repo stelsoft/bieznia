@@ -27,7 +27,7 @@ type State = Settings & {
 };
 
 let state: State = {
-  devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6],
+  devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3,
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -55,9 +55,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites } = state;
+  const { devices, targetHr, limit, favorites, speedStep } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -255,8 +255,7 @@ function halt(paused: boolean) {
   send(paused ? ftms.PAUSE : ftms.STOP);
 }
 
-/** One tap on a tile: the next half of km/h up or down. */
-export const changeSpeed = (direction: 1 | -1) => setSpeed(halfStep(state.wanted ?? state.speed, direction));
+export const changeSpeed = (direction: 1 | -1) => setSpeed(moved(state.wanted ?? state.speed, direction, state.speedStep));
 
 export function setSpeed(kmh: number) {
   if (state.speed === 0) return;
@@ -269,6 +268,10 @@ export function setSpeed(kmh: number) {
   }, 300);
 }
 
+// Never less than the treadmill can tell apart, or the value would round back.
+const moved = (kmh: number, direction: 1 | -1, step: number) =>
+  clampSpeed(kmh + direction * Math.max(step, state.range.step), state.range);
+
 const halfStep = (value: number, direction: 1 | -1) =>
   (direction > 0 ? Math.floor(value * 2 + 0.01) + 1 : Math.ceil(value * 2 - 0.01) - 1) / 2;
 
@@ -278,11 +281,12 @@ export const changeTargetHr = (direction: 1 | -1) =>
 export const changeLimit = (direction: 1 | -1) =>
   setSettings({ limit: clampSpeed(halfStep(state.limit, direction), state.range) });
 
+export const changeSpeedStep = (direction: 1 | -1) =>
+  setSettings({ speedStep: Math.min(1, Math.max(0.1, Math.round(state.speedStep * 10 + direction) / 10)) });
+
 export const changeFavorite = (index: number, direction: 1 | -1) =>
   setSettings({
-    favorites: state.favorites.map((f, i) => (
-      i === index ? clampSpeed(f + direction * Math.max(0.1, state.range.step), state.range) : f
-    )),
+    favorites: state.favorites.map((f, i) => (i === index ? moved(f, direction, 0.1) : f)),
   });
 
 // ---- Automatic speed ----

@@ -8,6 +8,8 @@ export type Settings = {
   limit: number;
   /** Speeds of the tiles on the main screen, km/h. */
   favorites: number[];
+  /** Change made by one tap on - or + on the main screen, km/h. */
+  speedStep: number;
 };
 
 const settingsFile = new File(Paths.document, 'settings.json');
