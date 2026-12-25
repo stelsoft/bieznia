@@ -450,7 +450,7 @@ function Settings({ onClose }: { onClose: () => void }) {
       <FlatList
         ListHeaderComponent={
           <View style={styles.settings}>
-            <View style={[styles.row, styles.wrap]}>
+            <View style={styles.row}>
               <Setting
                 label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
                 onChange={store.changeTargetHr}
@@ -459,20 +459,24 @@ function Settings({ onClose }: { onClose: () => void }) {
                 label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
                 onChange={store.changeLimit}
               />
+            </View>
+            <View style={styles.row}>
               <Setting
                 label="Krok przycisków − i +" unit="km/h" value={decimal(s.speedStep)} color={colors.speed}
                 onChange={store.changeSpeedStep}
               />
             </View>
             <Text style={styles.section} accessibilityRole="header">Ulubione prędkości</Text>
-            <View style={[styles.row, styles.wrap]}>
-              {s.favorites.map((kmh, i) => (
-                <Setting
-                  key={i} label={`Kafel ${i + 1}`} unit="km/h" value={decimal(kmh)}
-                  onChange={(direction) => store.changeFavorite(i, direction)}
-                />
-              ))}
-            </View>
+            {[[0, 1], [2, 3]].map((pair) => (
+              <View key={pair[0]} style={styles.row}>
+                {pair.map((i) => (
+                  <Setting
+                    key={i} label={`Kafel ${i + 1}`} unit="km/h" value={decimal(s.favorites[i])}
+                    onChange={(direction) => store.changeFavorite(i, direction)}
+                  />
+                ))}
+              </View>
+            ))}
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
             <Tile
               style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
@@ -484,7 +488,7 @@ function Settings({ onClose }: { onClose: () => void }) {
               </Text>
             </Tile>
             {s.keepAwake && (
-              <View style={[styles.row, styles.wrap]}>
+              <View style={styles.row}>
                 <Setting
                   label="Przyciemnij po" unit="s" value={s.dimAfter ? String(s.dimAfter) : 'nigdy'}
                   onChange={store.changeDimAfter}
@@ -569,8 +573,7 @@ const styles = StyleSheet.create({
   statValueTall: { fontSize: 54, lineHeight: 56 },
   favorite: { flex: 1, minHeight: 60 },
   favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
-  wrap: { flexWrap: 'wrap' },
-  setting: { flexGrow: 1, flexBasis: '40%', padding: 10, gap: 6 },
+  setting: { flex: 1, padding: 10, gap: 6 },
   settingRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
   settingStep: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.button },
   // System font: Oxanium is embedded only in heavier weights.

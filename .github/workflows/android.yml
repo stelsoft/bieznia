@@ -38,6 +38,9 @@ jobs:
           CCACHE_COMPILERCHECK: content
         run: ./gradlew assembleRelease --build-cache --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         working-directory: android
+      # The Gradle daemon would still write to the cache while it is being saved.
+      - run: ./gradlew --stop
+        working-directory: android
       - run: mv android/app/build/outputs/apk/release/app-release.apk bieznia-Release.apk
       - uses: actions/upload-artifact@v7
         with:
