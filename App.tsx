@@ -134,6 +134,15 @@ function Main() {
     };
   }, [dimmed, s.dimLevel]);
 
+  const devices = (
+    <View style={styles.row}>
+      <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
+      <Device role="band" label="Opaska" onPress={setPicking} />
+      <Tile style={styles.chip} label="Ustawienia" onPress={() => setSettings(true)}>
+        <Text style={styles.chipText}>Ustawienia</Text>
+      </Tile>
+    </View>
+  );
   const mainButtons = (
     <View style={styles.row}>
       {running ? (
@@ -168,13 +177,7 @@ function Main() {
     >
       {/* New keys after a rotation: the native layout engine keeps stale sizes in views it has already measured. */}
       <View key={`data-${landscape}`} style={[styles.part, landscape && styles.sideReversed]}>
-        <View style={styles.row}>
-          <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
-          <Device role="band" label="Opaska" onPress={setPicking} />
-          <Tile style={styles.chip} label="Ustawienia" onPress={() => setSettings(true)}>
-            <Text style={styles.chipText}>Ustawienia</Text>
-          </Tile>
-        </View>
+        {landscape ? devices : mainButtons}
 
         {message && (
           <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
@@ -236,7 +239,7 @@ function Main() {
           </Text>
         </Tile>
 
-        {!landscape && mainButtons}
+        {!landscape && devices}
       </View>
 
       {dimmed && s.dimLevel > 90 && <View style={[styles.dim, { opacity: 1 - (100 - s.dimLevel) / 10 }]} />}
