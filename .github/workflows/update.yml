@@ -41,9 +41,10 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         working-directory: site
         run: |
+          # The hosting blocks some GitHub addresses: if it cannot connect, re-run the job to get another one.
           for file in assets/* .htaccess manifests/.htaccess manifests/*/*; do
             echo "$file"
-            curl -sS --fail --ssl-reqd --retry 3 --ftp-create-dirs -u "$FTP_USERNAME:$FTP_PASSWORD" -T "$file" "ftp://$SITE/public_html/app/$file"
+            curl -sS --fail --ssl-reqd --connect-timeout 20 --retry 3 --ftp-create-dirs -u "$FTP_USERNAME:$FTP_PASSWORD" -T "$file" "ftp://$SITE/public_html/app/$file"
           done
       - name: Check what phones receive
         working-directory: site
