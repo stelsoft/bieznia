@@ -31,6 +31,7 @@ jobs:
       # The Sentry token uploads source maps and debug symbols in Release builds.
       - env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: >
           set -o pipefail;
           xcodebuild -workspace ios/Bieznia.xcworkspace -scheme Bieznia -configuration "$CONFIGURATION"

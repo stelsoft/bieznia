@@ -39,6 +39,8 @@ Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelop
 
 Błędy, logi i pomiary trafiają do projektu `stelsoft/bieznia`. Tętno i dotknięcia ekranu nie są wysyłane.
 
+Adres DSN jest w zmiennej `EXPO_PUBLIC_SENTRY_DSN`: w GitHub Actions pochodzi z sekretu `SENTRY_DSN`, lokalnie wpisz go do `.env.local`. Bez niego aplikacja działa, ale nic nie wysyła.
+
 Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`: w GitHub Actions jest sekretem repo, lokalnie wpisz ją do `.env.local`. Bez tokena ustaw `SENTRY_DISABLE_AUTO_UPLOAD=true`.
 
 ## Testy
