@@ -21,7 +21,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo run:ios",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.ts",
     "typecheck": "tsc"
   },
   "private": true
