@@ -172,6 +172,7 @@ function linkLost(role: Role) {
   }
   clearTimeout(speedTimer);
   clearTimeout(ackTimer);
+  haltRetry = 'none';
   lastPacketAt = 0;
   // The workout stays open: after a short dropout the treadmill counters fill the gap.
   persistWorkout();
@@ -194,6 +195,10 @@ let ackTimer: ReturnType<typeof setTimeout> | undefined;
 let speedTimer: ReturnType<typeof setTimeout> | undefined;
 let wantedAt = 0;
 let sentAt = 0;
+/** The command ackTimer waits for. */
+let lastSent: number[] = [];
+/** A stop or pause refused for lack of control is sent once more when control is granted. */
+let haltRetry: 'none' | 'waiting' | 'used' = 'none';
 
 async function send(bytes: number[]) {
   const id = state.devices.treadmill?.id;
@@ -203,6 +208,7 @@ async function send(bytes: number[]) {
   Sentry.logger.info('treadmill: command', { bytes: bytes.join(' ') });
   // Some modules never answer the control request, yet accept the commands after it.
   if (bytes !== ftms.REQUEST_CONTROL) {
+    lastSent = bytes;
     clearTimeout(ackTimer);
     ackTimer = setTimeout(() => fail(halts
       ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
@@ -212,7 +218,7 @@ async function send(bytes: number[]) {
     await BleManager.write(id, ftms.FTMS, ftms.CONTROL_POINT, bytes);
   } catch (e) {
     if (bytes === ftms.REQUEST_CONTROL) return;
-    clearTimeout(ackTimer);
+    if (bytes === lastSent) clearTimeout(ackTimer);
     fail(halts
       ? 'Nie udało się wysłać zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
       : 'Nie udało się wysłać polecenia do bieżni.', { bytes, cause: cause(e) });
@@ -222,11 +228,33 @@ async function send(bytes: number[]) {
 function onCommandResponse([kind, command, result]: number[]) {
   if (kind !== 0x80) return;
   Sentry.logger.info('treadmill: response', { command, result, duration_ms: Date.now() - sentAt });
-  if (command === ftms.REQUEST_CONTROL[0]) return;
-  clearTimeout(ackTimer);
-  if (result === 1) return;
+  if (command === ftms.REQUEST_CONTROL[0]) {
+    if (haltRetry !== 'waiting' || lastSent[0] !== ftms.STOP[0]) return;
+    haltRetry = 'used';
+    if (result === 1) {
+      send(lastSent);
+    } else {
+      clearTimeout(ackTimer);
+      rejected(lastSent[0], result);
+    }
+    return;
+  }
+  const answersLast = command === lastSent[0];
+  if (result === 5) {
+    send(ftms.REQUEST_CONTROL);
+    if (answersLast && command === ftms.STOP[0] && haltRetry !== 'used') {
+      // ackTimer keeps running: it warns when the control request gets no answer.
+      haltRetry = 'waiting';
+      return;
+    }
+  }
+  // A late answer to an earlier command must not silence the warning about an unconfirmed stop.
+  if (answersLast) clearTimeout(ackTimer);
+  if (result !== 1) rejected(command, result);
+}
+
+function rejected(command: number, result: number) {
   set({ wanted: null });
-  if (result === 5) send(ftms.REQUEST_CONTROL);
   if (command === ftms.PAUSE[0] && state.paused) {
     set({ paused: false });
     fail('Bieżnia odrzuciła pauzę. Użyj STOP.', { result });
@@ -252,6 +280,7 @@ export const pause = () => halt(true);
 function halt(paused: boolean) {
   clearTimeout(speedTimer);
   set({ auto: false, wanted: null, paused });
+  haltRetry = 'none';
   send(paused ? ftms.PAUSE : ftms.STOP);
 }
 
