@@ -4,7 +4,7 @@ Aplikacja iOS (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni
 
 | Ulubione prędkości | AUTO | Ustawienia |
 |---|---|---|
-| <img src="docs/predkosci.png" width="240" alt="Kafle 3, 4, 5 i 6 km/h, wybrane 5"> | <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 130"> | <img src="docs/ustawienia.png" width="240" alt="Cel tętna, limit AUTO i ulubione prędkości"> |
+| <img src="docs/predkosci.png" width="240" alt="Kafle 3, 4, 5 i 6 km/h, wybrane 5"> | <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 120"> | <img src="docs/ustawienia.png" width="240" alt="Cel tętna, limit AUTO i ulubione prędkości"> |
 
 | Pauza | Brak tętna |
 |---|---|

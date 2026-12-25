@@ -27,7 +27,7 @@ type State = Settings & {
 };
 
 let state: State = {
-  devices: {}, targetHr: 130, limit: 8, favorites: [3, 4, 5, 6],
+  devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6],
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -280,7 +280,9 @@ export const changeLimit = (direction: 1 | -1) =>
 
 export const changeFavorite = (index: number, direction: 1 | -1) =>
   setSettings({
-    favorites: state.favorites.map((f, i) => (i === index ? clampSpeed(halfStep(f, direction), state.range) : f)),
+    favorites: state.favorites.map((f, i) => (
+      i === index ? clampSpeed(f + direction * Math.max(0.1, state.range.step), state.range) : f
+    )),
   });
 
 // ---- Automatic speed ----

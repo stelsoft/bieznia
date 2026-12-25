@@ -58,7 +58,7 @@ function Main() {
         </Tile>
       )}
 
-      <View style={[styles.row, styles.stats]}>
+      <View style={[styles.row, styles.wrap]}>
         <Stat label="Czas" value={clock(s.workout?.duration ?? 0)} />
         <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} />
         <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} />
@@ -164,12 +164,11 @@ function Stat({ label, value, color = colors.text }: { label: string; value: str
   );
 }
 
-function Adjust({ label, unit, value, note, color = colors.text, disabled, onChange }: {
+function Adjust({ label, unit, value, note, disabled, onChange }: {
   label: string;
   unit: string;
   value: string;
   note?: string;
-  color?: string;
   disabled?: boolean;
   onChange: (direction: 1 | -1) => void;
 }) {
@@ -180,11 +179,39 @@ function Adjust({ label, unit, value, note, color = colors.text, disabled, onCha
       </Tile>
       <View style={[styles.tile, styles.value]} accessible accessibilityLabel={`${label}: ${value} ${unit}`}>
         <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{note ?? `${label}, ${unit}`}</Text>
-        <Text style={[styles.valueText, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        <Text style={styles.valueText} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       </View>
       <Tile style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
         <Text style={styles.stepText}>+</Text>
       </Tile>
+    </View>
+  );
+}
+
+function Setting({ label, unit, value, color = colors.text, onChange }: {
+  label: string;
+  unit: string;
+  value: string;
+  color?: string;
+  onChange: (direction: 1 | -1) => void;
+}) {
+  return (
+    <View style={[styles.tile, styles.setting]}>
+      <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{`${label}, ${unit}`}</Text>
+      <View style={styles.settingRow}>
+        <Tile style={styles.settingStep} label={`${label}: mniej`} onPress={() => onChange(-1)}>
+          <Text style={styles.settingStepText}>−</Text>
+        </Tile>
+        <Text
+          style={[styles.settingValue, { color }]} numberOfLines={1} adjustsFontSizeToFit
+          accessibilityLabel={`${label}: ${value} ${unit}`}
+        >
+          {value}
+        </Text>
+        <Tile style={styles.settingStep} label={`${label}: więcej`} onPress={() => onChange(1)}>
+          <Text style={styles.settingStepText}>+</Text>
+        </Tile>
+      </View>
     </View>
   );
 }
@@ -258,21 +285,25 @@ function Settings({ onClose }: { onClose: () => void }) {
       <FlatList
         ListHeaderComponent={
           <View style={styles.settings}>
-            <Adjust
-              label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
-              onChange={store.changeTargetHr}
-            />
-            <Adjust
-              label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
-              onChange={store.changeLimit}
-            />
-            <Text style={styles.section} accessibilityRole="header">Ulubione prędkości</Text>
-            {s.favorites.map((kmh, i) => (
-              <Adjust
-                key={i} label={`Kafel ${i + 1}`} unit="km/h" value={decimal(kmh)}
-                onChange={(direction) => store.changeFavorite(i, direction)}
+            <View style={[styles.row, styles.wrap]}>
+              <Setting
+                label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
+                onChange={store.changeTargetHr}
               />
-            ))}
+              <Setting
+                label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
+                onChange={store.changeLimit}
+              />
+            </View>
+            <Text style={styles.section} accessibilityRole="header">Ulubione prędkości</Text>
+            <View style={[styles.row, styles.wrap]}>
+              {s.favorites.map((kmh, i) => (
+                <Setting
+                  key={i} label={`Kafel ${i + 1}`} unit="km/h" value={decimal(kmh)}
+                  onChange={(direction) => store.changeFavorite(i, direction)}
+                />
+              ))}
+            </View>
             <Text style={styles.section} accessibilityRole="header">Historia treningów</Text>
           </View>
         }
@@ -321,7 +352,6 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
   message: { backgroundColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
-  stats: { flexWrap: 'wrap' },
   stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
   statTall: { flexBasis: '40%' },
   statValue: { fontSize: 28, fontFamily: fonts.bold },
@@ -329,13 +359,19 @@ const styles = StyleSheet.create({
   favorites: { flex: 1, flexWrap: 'wrap', alignContent: 'stretch' },
   favorite: { flexGrow: 1, flexBasis: '40%', minHeight: 60 },
   favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
+  wrap: { flexWrap: 'wrap' },
+  setting: { flexGrow: 1, flexBasis: '40%', padding: 6, gap: 4 },
+  settingRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
+  settingStep: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.background },
+  settingStepText: { color: colors.text, fontSize: 30, lineHeight: 34, fontFamily: fonts.medium },
+  settingValue: { flex: 1, textAlign: 'center', fontSize: 26, fontFamily: fonts.bold },
   settings: { gap: 10, marginBottom: 10 },
   section: { color: colors.text, fontSize: 20, fontFamily: fonts.bold, marginTop: 14 },
   adjust: { height: 88 },
   step: { flex: 1 },
   stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontFamily: fonts.medium },
   value: { flex: 1.3 },
-  valueText: { fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
+  valueText: { color: colors.text, fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
   action: { minHeight: 64, padding: 8 },
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
   main: { flex: 1, minHeight: 84 },
