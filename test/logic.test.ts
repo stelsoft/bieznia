@@ -80,7 +80,7 @@ test('workout follows treadmill counters, also after a reset', () => {
   w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
   assert.deepEqual(w, {
     startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0,
-    kcal: 6, countedKcal: 6, kcalAt: 112, hrSum: 250, hrCount: 2, hrMax: 130,
+    kcal: 6, countedKcal: 6, sinceKcal: 0, kcalMetres: (17 + 6 / 3.6) / 2, hrSum: 250, hrCount: 2, hrMax: 130,
   });
   assert.equal(addToWorkout(newWorkout(0), {}, { speed: 3.6 }, null, 2).distance, 2);
 });
@@ -122,4 +122,22 @@ test('calories grow by tenths between the whole ones of the treadmill', () => {
   }
   assert.ok(seen.size > 400);
   assert.equal(addToWorkout(newWorkout(0), {}, { speed: 6 }, null, 60).kcal, 0);
+});
+
+test('.9 kcal stays as long as the other tenths, also after changes of speed', () => {
+  // A treadmill that burns by time as well as by distance. Its counter starts with a part of a calorie.
+  let w = newWorkout(0);
+  let before = { kcal: 0 };
+  let burned = 0.7;
+  const shown = { nine: 0, other: 0 };
+  for (let i = 0; i < 4800; i++) {
+    const speed = [4, 8, 5, 10][Math.floor(i / 1200)];
+    burned += (2.5 + speed * 0.6) / 240;
+    const now = { speed, kcal: Math.floor(burned) };
+    w = addToWorkout(w, before, now, null, 0.25);
+    before = now;
+    shown[w.kcal.toFixed(1).endsWith('9') ? 'nine' : 'other']++;
+  }
+  const ratio = shown.nine / (shown.other / 9);
+  assert.ok(ratio > 0.8 && ratio < 1.2, `.9 stays ${ratio.toFixed(2)} times as long`);
 });

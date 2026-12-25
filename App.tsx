@@ -1,13 +1,14 @@
+import * as Sentry from '@sentry/react-native';
 import * as Brightness from 'expo-brightness';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View,
+  ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
@@ -32,13 +33,24 @@ const BLUETOOTH: Partial<Record<BleState, string>> = {
 /** The current touch lights up the dimmed screen. Only belt controls react to it as well. */
 let wakingTouch = false;
 
+/** Turns a full-screen view upside down with its padding. On its side a phone turns the picture by itself. */
+function useFlip(upright = false) {
+  const { upsideDown } = useStore();
+  const { width, height } = useWindowDimensions();
+  const { top, bottom, left, right } = useSafeAreaInsets();
+  return upsideDown && !upright && height >= width
+    ? { flip: styles.flip, top: bottom, bottom: top, left: right, right: left }
+    : { flip: null, top, bottom, left, right };
+}
+
 export default function App() {
+  const { upsideDown } = useStore();
   useEffect(() => {
     store.begin();
   }, []);
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style="light" hidden={upsideDown} />
       <Main />
     </SafeAreaProvider>
   );
@@ -50,6 +62,8 @@ function Main() {
   const [settings, setSettings] = useState(false);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
+  const { flip, top, bottom, left, right } = useFlip();
+  const insets = { paddingTop: 10 + top, paddingBottom: 10 + bottom, paddingLeft: 10 + left, paddingRight: 10 + right };
   // A phone on its side has little height.
   const low = landscape && height < 500;
   // Two rows of large numbers, or one row on short screens such as iPhone SE.
@@ -97,9 +111,32 @@ function Main() {
     };
   }, [dimmed, s.dimLevel]);
 
+  const mainButtons = (
+    <View style={styles.row}>
+      {running ? (
+        <MainButton
+          label="Pauza" color={colors.auto} low={low} busy={s.pending === 'pause'}
+          disabled={!canSteer} onPress={store.pause}
+        />
+      ) : (
+        <MainButton
+          label={s.paused ? 'Wznów' : 'Start'} color={colors.start} low={low} busy={s.pending === 'start'}
+          disabled={!connected || s.pending !== null} onPress={store.start}
+        />
+      )}
+      {/* STOP waits only for its own answer, never for the one to another button. */}
+      {(running || s.paused) && (
+        <MainButton
+          label="Stop" color={colors.stop} low={low} busy={s.pending === 'stop'}
+          disabled={!connected || s.pending === 'stop'} onPress={store.stop}
+        />
+      )}
+    </View>
+  );
+
   return (
-    <SafeAreaView
-      style={[styles.screen, landscape && styles.landscape]}
+    <View
+      style={[styles.screen, insets, landscape && styles.landscape, flip]}
       onStartShouldSetResponderCapture={() => {
         wakingTouch = dimmed;
         setTouches((n) => n + 1);
@@ -107,7 +144,7 @@ function Main() {
       }}
     >
       {/* New keys after a rotation: the native layout engine keeps stale sizes in views it has already measured. */}
-      <View key={`data-${landscape}`} style={[styles.part, landscape && styles.side]}>
+      <View key={`data-${landscape}`} style={[styles.part, landscape && styles.sideReversed]}>
         <View style={styles.row}>
           <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
           <Device role="band" label="Opaska" onPress={setPicking} />
@@ -135,6 +172,7 @@ function Main() {
       </View>
 
       <View key={`controls-${landscape}`} style={[styles.part, styles.side]}>
+        {landscape && mainButtons}
         <View style={[landscape ? styles.row : styles.part, styles.side]}>
           {[0, 2].map((first) => (
             <View key={first} style={[styles.row, styles.side]}>
@@ -175,32 +213,13 @@ function Main() {
           </Text>
         </Tile>
 
-        <View style={styles.row}>
-          {running ? (
-            <MainButton
-              label="Pauza" color={colors.auto} low={low} busy={s.pending === 'pause'}
-              disabled={!canSteer} onPress={store.pause}
-            />
-          ) : (
-            <MainButton
-              label={s.paused ? 'Wznów' : 'Start'} color={colors.start} low={low} busy={s.pending === 'start'}
-              disabled={!connected || s.pending !== null} onPress={store.start}
-            />
-          )}
-          {/* STOP waits only for its own answer, never for the one to another button. */}
-          {(running || s.paused) && (
-            <MainButton
-              label="Stop" color={colors.stop} low={low} busy={s.pending === 'stop'}
-              disabled={!connected || s.pending === 'stop'} onPress={store.stop}
-            />
-          )}
-        </View>
+        {!landscape && mainButtons}
       </View>
 
       {dimmed && s.dimLevel > 90 && <View style={[styles.dim, { opacity: 1 - (100 - s.dimLevel) / 10 }]} />}
       {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -265,6 +284,9 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
   );
 }
 
+// The treadmill sends a second about when it already shows the next one.
+const LEAD = 1;
+
 /** The treadmill counts whole seconds. In between, this clock runs by itself, but never past the next second. */
 function Time({ duration, running, tall }: { duration: number; running: boolean; tall: boolean }) {
   const [shown, setShown] = useState(duration);
@@ -273,10 +295,10 @@ function Time({ duration, running, tall }: { duration: number; running: boolean;
     const update = () => {
       // The Android service keeps timers running in the background, where nobody sees the clock.
       if (AppState.currentState !== 'active') return;
-      setShown((was) => Math.max(was, duration + Math.min(0.999, (Date.now() - from) / 1000)));
+      setShown((was) => Math.max(was, duration + LEAD + Math.min(0.999, (Date.now() - from) / 1000)));
     };
     if (!running) {
-      setShown((was) => Math.max(was, duration));
+      setShown(duration);
       return;
     }
     const timer = setInterval(update, 47);
@@ -360,19 +382,40 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
   );
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const { top, bottom, left, right } = useSafeAreaInsets();
+function Toggle({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Tile style={[styles.item, styles.toggle]} label={label} selected={on} onPress={onPress}>
+      <Text style={styles.itemText}>{label}</Text>
+      <Text style={[styles.itemText, { color: on ? colors.start : colors.muted }]}>{on ? 'tak' : 'nie'}</Text>
+    </Tile>
+  );
+}
+
+function Sheet({ title, upright, action, onClose, children }: {
+  title: string;
+  /** The keyboard never turns upside down, so neither does a sheet with a text field in use. */
+  upright?: boolean;
+  action?: React.ReactNode;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { flip, top, bottom, left, right } = useFlip(upright);
   const { width, height } = useWindowDimensions();
   const sides = { paddingLeft: 20 + left, paddingRight: 20 + right };
   // On Android the sheet covers the whole screen, also under the system bars.
-  const bars = Platform.OS === 'android' && { paddingTop: 20 + top, paddingBottom: 20 + bottom };
+  const bars = Platform.OS === 'android' ? { paddingTop: 20 + top, paddingBottom: 20 + bottom }
+    // Upside down the title is next to the home indicator.
+    : flip && { paddingTop: 20 + top };
   return (
     <Modal
       animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}
       supportedOrientations={['portrait', 'landscape']}
     >
-      <View style={[styles.screen, styles.sheet, sides, bars]}>
-        <Text style={styles.title} accessibilityRole="header">{title}</Text>
+      <View style={[styles.screen, styles.sheet, sides, bars, flip]}>
+        <View style={styles.header}>
+          <Text style={styles.title} accessibilityRole="header">{title}</Text>
+          {action}
+        </View>
         <View key={String(width > height)} style={styles.fill}>{children}</View>
         <Tile style={styles.action} label="Zamknij" onPress={onClose}>
           <Text style={styles.actionText}>Zamknij</Text>
@@ -494,8 +537,43 @@ function UpdateTile() {
 function Settings({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const [workouts] = useState(loadWorkouts);
+  // Kept here, because a rotation mounts the content of the sheet again.
+  const [report, setReport] = useState<'closed' | 'open' | 'sent'>('closed');
+  const [text, setText] = useState('');
+  const send = () => {
+    Sentry.captureFeedback({ message: text.trim() });
+    setText('');
+    setReport('sent');
+  };
   return (
-    <Sheet title="Ustawienia" onClose={onClose}>
+    <Sheet
+      title="Ustawienia" upright={report === 'open'} onClose={onClose}
+      action={
+        <Tile
+          style={styles.settingStep} label="Zgłoś uwagę" selected={report === 'open'}
+          onPress={() => setReport(report === 'open' ? 'closed' : 'open')}
+        >
+          <View style={styles.bubble}>
+            {[0, 1, 2].map((i) => <View key={i} style={styles.bubbleDot} />)}
+          </View>
+          <View style={styles.bubbleTail} />
+        </Tile>
+      }
+    >
+      {report === 'open' && (
+        <>
+          <TextInput
+            style={styles.input} accessibilityLabel="Treść zgłoszenia" placeholder="Co poprawić lub co nie działa?"
+            placeholderTextColor={colors.muted} multiline autoFocus maxLength={4096} value={text} onChangeText={setText}
+          />
+          <Tile style={styles.actionLow} label="Wyślij zgłoszenie" disabled={!text.trim()} onPress={send}>
+            <Text style={styles.actionText}>Wyślij</Text>
+          </Tile>
+        </>
+      )}
+      {report === 'sent' && (
+        <Text style={styles.hint} accessibilityLiveRegion="polite">Dziękuję za zgłoszenie.</Text>
+      )}
       <FlatList
         ListHeaderComponent={
           <View style={styles.settings}>
@@ -527,15 +605,8 @@ function Settings({ onClose }: { onClose: () => void }) {
               </View>
             ))}
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
-            <Tile
-              style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
-              onPress={store.toggleKeepAwake}
-            >
-              <Text style={styles.itemText}>Ekran zawsze włączony</Text>
-              <Text style={[styles.itemText, { color: s.keepAwake ? colors.start : colors.muted }]}>
-                {s.keepAwake ? 'tak' : 'nie'}
-              </Text>
-            </Tile>
+            <Toggle label="Obraz do góry nogami" on={s.upsideDown} onPress={store.toggleUpsideDown} />
+            <Toggle label="Ekran zawsze włączony" on={s.keepAwake} onPress={store.toggleKeepAwake} />
             {s.keepAwake && (
               <View style={styles.row}>
                 <Setting
@@ -602,8 +673,11 @@ const colors = {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 10, gap: 10 },
   landscape: { flexDirection: 'row' },
+  flip: { transform: [{ rotate: '180deg' }] },
   part: { gap: 10 },
   side: { flex: 1 },
+  // On its side the measurements come first, the devices and settings under them.
+  sideReversed: { flex: 1, flexDirection: 'column-reverse' },
   dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000', pointerEvents: 'none' },
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
@@ -644,6 +718,20 @@ const styles = StyleSheet.create({
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
   main: { flex: 1, minHeight: 84, flexDirection: 'row', gap: 10 },
   mainText: { color: colors.background, fontSize: 30, fontFamily: fonts.extraBold },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bubble: {
+    width: 24, height: 18, borderRadius: 6, backgroundColor: colors.text,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2.5,
+  },
+  bubbleDot: { width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.button },
+  bubbleTail: {
+    width: 0, height: 0, marginLeft: -8, marginBottom: -2,
+    borderTopWidth: 6, borderRightWidth: 7, borderTopColor: colors.text, borderRightColor: 'transparent',
+  },
+  input: {
+    height: 110, flexShrink: 0, padding: 14, borderRadius: 18, backgroundColor: colors.tile, textAlignVertical: 'top',
+    color: colors.text, fontSize: 18, fontFamily: fonts.medium,
+  },
   title: { color: colors.text, fontSize: 28, fontFamily: fonts.extraBold },
   hint: { color: colors.muted, fontSize: 16, fontFamily: fonts.medium, marginBottom: 10 },
   item: { minHeight: 64, padding: 12, marginBottom: 10 },

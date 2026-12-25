@@ -34,7 +34,7 @@ type State = Settings & {
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3,
-  keepAwake: true, dimAfter: 0, dimLevel: 70,
+  keepAwake: true, dimAfter: 0, dimLevel: 70, upsideDown: false,
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -64,9 +64,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel } = state;
+  const { devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel, upsideDown } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel, upsideDown });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -381,6 +381,8 @@ export const changeFavorite = (index: number, direction: 1 | -1) =>
   });
 
 export const toggleKeepAwake = () => setSettings({ keepAwake: !state.keepAwake });
+
+export const toggleUpsideDown = () => setSettings({ upsideDown: !state.upsideDown });
 
 const DIM_AFTER = [0, 5, 10, 15, 30, 60, 120, 300];
 const DIM_LEVEL = [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 97];

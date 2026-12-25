@@ -57,7 +57,7 @@ Workflow używa sekretów `FTP_USERNAME`, `FTP_PASSWORD` i `UPDATES_PRIVATE_KEY`
 
 ## Sentry
 
-Błędy, logi i pomiary trafiają do projektu `stelsoft/bieznia`. Tętno i dotknięcia ekranu nie są wysyłane.
+Błędy, logi i pomiary trafiają do projektu `stelsoft/bieznia`. Tętno i dotknięcia ekranu nie są wysyłane. Zgłoszenia wpisane w Ustawieniach (ikona dymka) są w Sentry w zakładce User Feedback.
 
 Adres DSN jest w zmiennej `EXPO_PUBLIC_SENTRY_DSN`: w GitHub Actions pochodzi z sekretu `SENTRY_DSN`, lokalnie wpisz go do `.env.local`. Bez niego aplikacja działa, ale nic nie wysyła.
 

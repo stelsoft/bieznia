@@ -15,6 +15,8 @@ export type Settings = {
   dimAfter: number;
   /** By how much the phone brightness goes down, %. */
   dimLevel: number;
+  /** Turns the picture around: iPhones without a home button never do it by themselves. */
+  upsideDown: boolean;
 };
 
 const settingsFile = new File(Paths.document, 'settings.json');

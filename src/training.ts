@@ -41,9 +41,10 @@ export type Workout = {
   counted: number;
   sinceCount: number;
   kcal: number;
-  /** Calories confirmed by the treadmill counter, and the distance at which it last changed. */
+  /** Calories confirmed by the treadmill counter, metres since it last changed, and metres that one calorie takes. */
   countedKcal: number;
-  kcalAt: number;
+  sinceKcal: number;
+  kcalMetres: number;
   hrSum: number;
   hrCount: number;
   hrMax: number;
@@ -51,7 +52,7 @@ export type Workout = {
 
 export const newWorkout = (startedAt: number): Workout => ({
   startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0,
-  kcal: 0, countedKcal: 0, kcalAt: 0, hrSum: 0, hrCount: 0, hrMax: 0,
+  kcal: 0, countedKcal: 0, sinceKcal: 0, kcalMetres: 17, hrSum: 0, hrCount: 0, hrMax: 0,
 });
 
 // The treadmill resets its counters on every start, so a drop means counting from zero again.
@@ -69,13 +70,16 @@ export function addToWorkout(
   const sinceCount = reset || step ? 0 : w.sinceCount + (speed / 3.6) * seconds;
   const distance = Math.max(w.distance, counted + sinceCount);
 
-  // Whole calories come from the treadmill, the tenths from the metres walked at the rate so far.
+  // Whole calories come from the treadmill, the tenths from the metres that the latest calories took.
   const kcalStep = now.kcal === undefined ? 0 : gained(before.kcal, now.kcal);
   const kcalReset = (now.kcal ?? 0) < (before.kcal ?? 0);
   const countedKcal = (kcalReset ? w.kcal : w.countedKcal) + kcalStep;
-  const kcalAt = kcalReset || kcalStep ? distance : w.kcalAt;
-  const perMetre = countedKcal && kcalAt ? countedKcal / kcalAt : 0.06;
-  const tenths = now.kcal === undefined ? 0 : Math.min(0.9, (distance - kcalAt) * perMetre);
+  const metres = w.sinceKcal + (speed / 3.6) * seconds;
+  const sinceKcal = kcalReset || kcalStep ? 0 : metres;
+  // A larger step comes after a break in the connection and says nothing about the rate.
+  const kcalMetres = kcalStep === 1 && !kcalReset ? (w.kcalMetres + metres) / 2 : w.kcalMetres;
+  // Rounded down, or .9 would show from .85 and stay longer than the others.
+  const tenths = now.kcal === undefined ? 0 : Math.min(9, Math.floor((sinceKcal / kcalMetres) * 10)) / 10;
   return {
     ...w,
     duration: w.duration + (now.elapsed !== undefined ? gained(before.elapsed, now.elapsed) : speed > 0 ? seconds : 0),
@@ -84,7 +88,8 @@ export function addToWorkout(
     sinceCount,
     kcal: Math.max(w.kcal, countedKcal + tenths),
     countedKcal,
-    kcalAt,
+    sinceKcal,
+    kcalMetres,
     hrSum: w.hrSum + (bpm ?? 0),
     hrCount: w.hrCount + (bpm ? 1 : 0),
     hrMax: Math.max(w.hrMax, bpm ?? 0),
