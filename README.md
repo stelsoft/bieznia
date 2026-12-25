@@ -13,7 +13,8 @@ Aplikacja na iOS i Androida (Expo, React Native) do bieżni Thunder RACE-BLUE i 
 Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
 - Odczyt prędkości, dystansu, czasu i kalorii z bieżni, zapis treningów w telefonie.
-- Sterowanie: start, pauza, stop, 4 kafle z ulubionymi prędkościami oraz − i + z ustawianym krokiem. Pauza do 30 minut nie kończy treningu.
+- Sterowanie: start, pauza, stop, 4 kafle z ulubionymi prędkościami oraz − i + z ustawianym krokiem. Przyciski zależą od stanu bieżni: START, potem PAUZA i STOP, a w pauzie WZNÓW i STOP. Naciśnięty przycisk jest zablokowany do odpowiedzi bieżni. STOP kończy trening i zeruje ekran, pauza do 30 minut nie. Zatrzymanie pilotem kończy trening po minucie.
+- Dystans co 0,01 km: między skokami licznika bieżni (np. co 0,1 km) aplikacja liczy go z prędkości.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
 - Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości i historia treningów.
 
@@ -41,7 +42,7 @@ Android 7 lub nowszy. `gh workflow run Android` tworzy plik APK (`gh run downloa
 
 APK jest podpisany publicznym kluczem testowym z szablonu Expo, więc nie nadaje się do Google Play. Instaluj tylko pliki z własnego repo.
 
-AUTO działa przy włączonym ekranie z otwartą aplikacją. W tle Android może ją zatrzymać, a taśma zachowa wtedy ostatnią prędkość.
+Podczas treningu powiadomienie „Trening trwa” utrzymuje aplikację aktywną także przy zgaszonym ekranie i w tle. Jeśli telefon mimo to ją zatrzymuje (np. Xiaomi), ustaw w informacjach o aplikacji Bateria > Bez ograniczeń.
 
 Z podłączonym telefonem i Android SDK: `npm run android`.
 
@@ -63,5 +64,6 @@ Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`:
 - `src/training.ts`: regulator prędkości i liczenie treningu
 - `src/store.ts`: połączenia, polecenia, stan
 - `src/sentry.ts`: konfiguracja Sentry
+- `src/background.android.ts`: usługa Androida na czas treningu
 - `src/storage.ts`: ustawienia i treningi na dysku
 - `App.tsx`: interfejs

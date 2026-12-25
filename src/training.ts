@@ -37,6 +37,9 @@ export type Workout = {
   startedAt: number;
   duration: number; // s
   distance: number; // m
+  /** Metres confirmed by the treadmill counter, and metres added from the speed since it last changed. */
+  counted: number;
+  sinceCount: number;
   kcal: number;
   hrSum: number;
   hrCount: number;
@@ -44,7 +47,7 @@ export type Workout = {
 };
 
 export const newWorkout = (startedAt: number): Workout => ({
-  startedAt, duration: 0, distance: 0, kcal: 0, hrSum: 0, hrCount: 0, hrMax: 0,
+  startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0, kcal: 0, hrSum: 0, hrCount: 0, hrMax: 0,
 });
 
 // The treadmill resets its counters on every start, so a drop means counting from zero again.
@@ -54,13 +57,18 @@ const gained = (before: number | undefined, now: number) =>
 export function addToWorkout(
   w: Workout, before: TreadmillData, now: TreadmillData, bpm: number | null, seconds: number,
 ): Workout {
-  const moving = (now.speed ?? 0) > 0;
+  const speed = now.speed ?? 0;
+  // The counter can move in steps as large as 100 m, so the speed fills the gaps between them.
+  const step = now.distance === undefined ? 0 : gained(before.distance, now.distance);
+  const reset = (now.distance ?? 0) < (before.distance ?? 0);
+  const counted = (reset ? w.distance : w.counted) + step;
+  const sinceCount = reset || step ? 0 : w.sinceCount + (speed / 3.6) * seconds;
   return {
     ...w,
-    duration: w.duration + (now.elapsed !== undefined ? gained(before.elapsed, now.elapsed) : moving ? seconds : 0),
-    distance: w.distance + (now.distance !== undefined
-      ? gained(before.distance, now.distance)
-      : ((now.speed ?? 0) / 3.6) * seconds),
+    duration: w.duration + (now.elapsed !== undefined ? gained(before.elapsed, now.elapsed) : speed > 0 ? seconds : 0),
+    distance: Math.max(w.distance, counted + sinceCount),
+    counted,
+    sinceCount,
     kcal: w.kcal + (now.kcal !== undefined ? gained(before.kcal, now.kcal) : 0),
     hrSum: w.hrSum + (bpm ?? 0),
     hrCount: w.hrCount + (bpm ? 1 : 0),

@@ -149,3 +149,76 @@ test('a stop waiting for control is not sent after reconnecting', async () => {
   answer(CONTROL, OK);
   assert.deepEqual(ble.writes, []);
 });
+
+const belt = (kmh: number) => receive('2acd', [0, 0, (kmh * 100) & 0xff, (kmh * 100) >> 8]);
+
+test('stop ends the workout when the belt stands still, pause keeps it', () => {
+  assert.ok(store.useStore().workout);
+  store.pause();
+  answer(HALT, OK);
+  assert.equal(store.useStore().pending, 'pause'); // the belt is still slowing down
+  belt(0);
+  assert.equal(store.useStore().pending, null);
+  assert.equal(store.useStore().paused, true);
+  assert.ok(store.useStore().workout);
+
+  store.start();
+  answer(7, OK);
+  belt(3);
+  assert.equal(store.useStore().paused, false);
+  store.stop();
+  answer(HALT, OK);
+  assert.ok(store.useStore().workout);
+  belt(0);
+  assert.equal(store.useStore().workout, null);
+  assert.equal(store.useStore().pending, null);
+});
+
+test('stop during a pause ends the workout once it is answered', () => {
+  store.pause();
+  answer(HALT, OK);
+  belt(0);
+  store.stop();
+  belt(0);
+  assert.equal(store.useStore().pending, 'stop');
+  assert.ok(store.useStore().workout);
+  answer(HALT, OK);
+  assert.equal(store.useStore().pending, null);
+  assert.equal(store.useStore().paused, false);
+  assert.equal(store.useStore().workout, null);
+});
+
+test('buttons unlock after a refusal, without an answer and when the belt keeps moving', () => {
+  store.stop();
+  answer(HALT, FAILED);
+  assert.equal(store.useStore().pending, null);
+  belt(0);
+  assert.ok(store.useStore().workout, 'a refused stop does not end the workout');
+
+  belt(3);
+  store.stop();
+  mock.timers.tick(3000);
+  assert.equal(store.useStore().pending, null);
+
+  store.stop();
+  answer(HALT, OK);
+  mock.timers.tick(5000);
+  assert.equal(store.useStore().pending, null);
+});
+
+test('start: waits for the answer, then for the belt', () => {
+  belt(0);
+  store.start();
+  assert.equal(store.useStore().pending, 'start');
+  answer(7, OK);
+  assert.equal(store.useStore().pending, null);
+  assert.equal(store.useStore().starting, true);
+  belt(1);
+  assert.equal(store.useStore().starting, false);
+
+  belt(0);
+  store.start();
+  answer(7, OK);
+  mock.timers.tick(10_000);
+  assert.equal(store.useStore().starting, false);
+});

@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
@@ -44,7 +44,8 @@ function Main() {
   const [settings, setSettings] = useState(false);
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
-  const mainAction = moving ? 'Pauza' : s.paused ? 'Wznów' : 'Start';
+  const running = moving || s.starting;
+  const canSteer = connected && moving && !s.pending;
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
 
   return (
@@ -77,7 +78,7 @@ function Main() {
             <Tile
               key={i} style={[styles.favorite, active && { backgroundColor: colors.text }]}
               label={`Prędkość ${short(kmh)} km/h`} selected={active}
-              disabled={!connected || !moving} onPress={() => store.setSpeed(kmh)}
+              disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
             >
               <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
             </Tile>
@@ -87,7 +88,7 @@ function Main() {
       <Adjust
         label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
         note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
-        disabled={!connected || !moving} onChange={store.changeSpeed}
+        disabled={!canSteer} onChange={store.changeSpeed}
       />
 
       <Tile
@@ -106,18 +107,24 @@ function Main() {
       </Tile>
 
       <View style={styles.row}>
-        <Tile
-          style={[styles.action, styles.main, { backgroundColor: moving ? colors.auto : colors.start }]}
-          label={mainAction} disabled={!connected} onPress={moving ? store.pause : store.start}
-        >
-          <Text style={styles.mainText}>{mainAction.toUpperCase()}</Text>
-        </Tile>
-        <Tile
-          style={[styles.action, styles.main, { backgroundColor: colors.stop }]} label="Stop"
-          disabled={!connected} onPress={store.stop}
-        >
-          <Text style={styles.mainText}>STOP</Text>
-        </Tile>
+        {running ? (
+          <MainButton
+            label="Pauza" color={colors.auto} busy={s.pending === 'pause'}
+            disabled={!canSteer} onPress={store.pause}
+          />
+        ) : (
+          <MainButton
+            label={s.paused ? 'Wznów' : 'Start'} color={colors.start} busy={s.pending === 'start'}
+            disabled={!connected || s.pending !== null} onPress={store.start}
+          />
+        )}
+        {/* STOP waits only for its own answer, never for the one to another button. */}
+        {(running || s.paused) && (
+          <MainButton
+            label="Stop" color={colors.stop} busy={s.pending === 'stop'}
+            disabled={!connected || s.pending === 'stop'} onPress={store.stop}
+          />
+        )}
       </View>
 
       {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
@@ -126,9 +133,28 @@ function Main() {
   );
 }
 
-function Tile({ label, selected, disabled, style, onPress, children }: {
+function MainButton({ label, color, busy, disabled, onPress }: {
+  label: string;
+  color: string;
+  busy: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Tile
+      style={[styles.action, styles.main, !busy && { backgroundColor: color }]}
+      label={label} busy={busy} disabled={disabled} onPress={onPress}
+    >
+      {busy && <ActivityIndicator color={colors.text} />}
+      <Text style={[styles.mainText, busy && { color: colors.muted }]}>{label.toUpperCase()}</Text>
+    </Tile>
+  );
+}
+
+function Tile({ label, selected, busy, disabled, style, onPress, children }: {
   label: string;
   selected?: boolean;
+  busy?: boolean;
   disabled?: boolean;
   style?: React.ComponentProps<typeof View>['style'];
   onPress: () => void;
@@ -136,9 +162,9 @@ function Tile({ label, selected, disabled, style, onPress, children }: {
 }) {
   return (
     <Pressable
-      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, busy, disabled }}
       disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.tile, style, pressed && styles.pressed, disabled && styles.disabled]}
+      style={({ pressed }) => [styles.tile, style, pressed && styles.pressed, disabled && !busy && styles.disabled]}
     >
       {children}
     </Pressable>
@@ -403,7 +429,7 @@ const styles = StyleSheet.create({
   valueText: { color: colors.speed, fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
   action: { minHeight: 64, padding: 8 },
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
-  main: { flex: 1, minHeight: 84 },
+  main: { flex: 1, minHeight: 84, flexDirection: 'row', gap: 10 },
   mainText: { color: colors.background, fontSize: 30, fontFamily: fonts.extraBold },
   title: { color: colors.text, fontSize: 28, fontFamily: fonts.extraBold },
   hint: { color: colors.muted, fontSize: 16, fontFamily: fonts.medium },

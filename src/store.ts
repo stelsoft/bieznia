@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
+import { keepAlive } from './background';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
@@ -22,6 +23,10 @@ type State = Settings & {
   hr: number | null;
   auto: boolean;
   paused: boolean;
+  /** Button waiting for the treadmill. */
+  pending: 'start' | 'pause' | 'stop' | null;
+  /** The treadmill accepted the start, but the belt does not move yet. */
+  starting: boolean;
   workout: Workout | null;
   message: string | null;
 };
@@ -33,7 +38,8 @@ let state: State = {
   links: { treadmill: 'off', band: 'off' },
   found: [],
   range: ftms.DEFAULT_RANGE,
-  speed: 0, wanted: null, hr: null, auto: false, paused: false, workout: null, message: null,
+  speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, starting: false,
+  workout: null, message: null,
 };
 
 const listeners = new Set<() => void>();
@@ -171,13 +177,14 @@ function linkLost(role: Role) {
     return;
   }
   clearTimeout(speedTimer);
-  clearTimeout(ackTimer);
+  clearTimeout(phaseTimer);
+  answered();
   haltRetry = 'none';
   lastPacketAt = 0;
   // The workout stays open: after a short dropout the treadmill counters fill the gap.
   persistWorkout();
   if (state.auto) stopAuto('Utracono połączenie z bieżnią. Prędkość automatyczna wyłączona.');
-  set({ speed: 0, wanted: null });
+  set({ speed: 0, wanted: null, pending: null, starting: false });
 }
 
 export function scan() {
@@ -191,7 +198,10 @@ export const stopScan = () => {
 
 // ---- Commands ----
 
+/** Set as long as the last command has no answer. */
 let ackTimer: ReturnType<typeof setTimeout> | undefined;
+/** Unlocks the buttons when the belt does not follow an accepted command. */
+let phaseTimer: ReturnType<typeof setTimeout> | undefined;
 let speedTimer: ReturnType<typeof setTimeout> | undefined;
 let wantedAt = 0;
 let sentAt = 0;
@@ -199,6 +209,23 @@ let sentAt = 0;
 let lastSent: number[] = [];
 /** A stop or pause refused for lack of control is sent once more when control is granted. */
 let haltRetry: 'none' | 'waiting' | 'used' = 'none';
+/** STOP ends the workout as soon as the belt stands still. */
+let ending = false;
+
+function answered() {
+  clearTimeout(ackTimer);
+  ackTimer = undefined;
+}
+
+/** After an answer and after each packet: a halt is done once it is answered and the belt stands still. */
+function settle() {
+  if (state.speed > 0 || ackTimer !== undefined) return;
+  if (state.pending === 'stop' || state.pending === 'pause') {
+    clearTimeout(phaseTimer);
+    set({ pending: null, starting: false });
+  }
+  if (ending) finishWorkout();
+}
 
 async function send(bytes: number[]) {
   const id = state.devices.treadmill?.id;
@@ -210,15 +237,22 @@ async function send(bytes: number[]) {
   if (bytes !== ftms.REQUEST_CONTROL) {
     lastSent = bytes;
     clearTimeout(ackTimer);
-    ackTimer = setTimeout(() => fail(halts
-      ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
-      : 'Bieżnia nie potwierdziła polecenia.', { bytes }), 3000);
+    ackTimer = setTimeout(() => {
+      answered();
+      set({ pending: null });
+      fail(halts
+        ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
+        : 'Bieżnia nie potwierdziła polecenia.', { bytes });
+    }, 3000);
   }
   try {
     await BleManager.write(id, ftms.FTMS, ftms.CONTROL_POINT, bytes);
   } catch (e) {
     if (bytes === ftms.REQUEST_CONTROL) return;
-    if (bytes === lastSent) clearTimeout(ackTimer);
+    if (bytes === lastSent) {
+      answered();
+      set({ pending: null });
+    }
     fail(halts
       ? 'Nie udało się wysłać zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
       : 'Nie udało się wysłać polecenia do bieżni.', { bytes, cause: cause(e) });
@@ -234,7 +268,8 @@ function onCommandResponse([kind, command, result]: number[]) {
     if (result === 1) {
       send(lastSent);
     } else {
-      clearTimeout(ackTimer);
+      answered();
+      set({ pending: null });
       rejected(lastSent[0], result);
     }
     return;
@@ -249,13 +284,23 @@ function onCommandResponse([kind, command, result]: number[]) {
     }
   }
   // A late answer to an earlier command must not silence the warning about an unconfirmed stop.
-  if (answersLast) clearTimeout(ackTimer);
+  if (answersLast) {
+    answered();
+    if (result !== 1) {
+      set({ pending: null });
+    } else if (state.pending === 'start') {
+      set({ pending: null, starting: state.speed === 0 });
+      phaseTimer = setTimeout(() => set({ starting: false }), 10_000);
+    }
+  }
   if (result !== 1) rejected(command, result);
+  settle();
 }
 
 function rejected(command: number, result: number) {
   set({ wanted: null });
-  if (command === ftms.PAUSE[0] && state.paused) {
+  if (state.speed > 0) ending = false;
+  if (command === ftms.PAUSE[0] && lastSent === ftms.PAUSE) {
     set({ paused: false });
     fail('Bieżnia odrzuciła pauzę. Użyj STOP.', { result });
     return;
@@ -271,6 +316,9 @@ function want(speed: number) {
 }
 
 export const start = () => {
+  clearTimeout(phaseTimer);
+  ending = false;
+  set({ pending: 'start', message: null });
   send(ftms.START);
 };
 
@@ -279,7 +327,14 @@ export const pause = () => halt(true);
 
 function halt(paused: boolean) {
   clearTimeout(speedTimer);
-  set({ auto: false, wanted: null, paused });
+  clearTimeout(phaseTimer);
+  ending = !paused;
+  set({
+    auto: false, wanted: null, message: null,
+    paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
+  });
+  // STOP must not stay locked while the belt is still moving.
+  phaseTimer = setTimeout(() => set({ pending: null, starting: false }), 5000);
   haltRetry = 'none';
   send(paused ? ftms.PAUSE : ftms.STOP);
 }
@@ -371,6 +426,7 @@ let data: ftms.TreadmillData = {};
 let lastPacketAt = 0;
 let lastMovingAt = 0;
 let savedAt = 0;
+let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
 function onTreadmillData(bytes: number[]) {
   const now = Date.now();
@@ -394,16 +450,22 @@ function onTreadmillData(bytes: number[]) {
       autoAt = now;
       set({ paused: false });
     }
+    if (state.starting || state.pending === 'start') set({ starting: false, pending: null });
   } else if (wasMoving) {
     set({ auto: false, wanted: null });
   }
 
   const workout = state.workout ?? (speed > 0 ? newWorkout(now) : null);
   if (workout) {
+    if (!state.workout) keepAlive(true);
+    // Without this a treadmill switched off at the end would keep the Android service running.
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
     set({ workout: addToWorkout(workout, before, data, speed > 0 ? state.hr : null, seconds) });
     if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
   }
   if (state.auto) runAuto(now);
+  settle();
 }
 
 function persistWorkout() {
@@ -417,8 +479,11 @@ function persistWorkout() {
 }
 
 function finishWorkout() {
+  clearTimeout(silenceTimer);
+  ending = false;
   persistWorkout();
   set({ workout: null, paused: false });
+  keepAlive(false);
 }
 
 function onHeartRate(bytes: number[]) {
@@ -500,15 +565,20 @@ const bluetoothFailed = (e: unknown) => fail('Nie udało się uruchomić Bluetoo
 /** Call once the first screen is up: Android cannot show the permission dialog earlier. */
 export async function begin() {
   try {
-    if (PERMISSIONS.length) await PermissionsAndroid.requestMultiple(PERMISSIONS);
+    // Without the notification permission everything works, only the workout notification stays hidden.
+    if (PERMISSIONS.length) {
+      await PermissionsAndroid.requestMultiple([...PERMISSIONS, PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS]);
+    }
     await startBluetooth();
   } catch (e) {
     bluetoothFailed(e);
   }
 }
 
-// Back from the system settings, where the permission may have been granted.
 AppState.addEventListener('change', (status) => {
+  // Android refuses to start the service when the belt was started by remote with the app in the background.
+  if (status === 'active' && state.workout) keepAlive(true);
+  // Back from the system settings, where the permission may have been granted.
   if (PERMISSIONS.length && status === 'active' && state.bluetooth === BleState.Unauthorized) {
     startBluetooth().catch(bluetoothFailed);
   }

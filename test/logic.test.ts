@@ -78,6 +78,29 @@ test('workout follows treadmill counters, also after a reset', () => {
   let w = addToWorkout(newWorkout(0), {}, { speed: 6, distance: 100, elapsed: 60, kcal: 5 }, 120, 1);
   w = addToWorkout(w, { distance: 100, elapsed: 60, kcal: 5 }, { speed: 6, distance: 110, elapsed: 66, kcal: 6 }, 130, 1);
   w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
-  assert.deepEqual(w, { startedAt: 0, duration: 67, distance: 112, kcal: 6, hrSum: 250, hrCount: 2, hrMax: 130 });
+  assert.deepEqual(w, {
+    startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0, kcal: 6, hrSum: 250, hrCount: 2, hrMax: 130,
+  });
   assert.equal(addToWorkout(newWorkout(0), {}, { speed: 3.6 }, null, 2).distance, 2);
+});
+
+test('distance grows between the 100 m steps of the treadmill counter', () => {
+  // The belt really runs 3% slower or faster than the speed it reports.
+  for (const real of [0.97, 1, 1.03]) {
+    let w = newWorkout(0);
+    let before = {};
+    let metres = 0;
+    for (let s = 0; s < 1800; s++) {
+      metres += (6 / 3.6) * real;
+      const now = { speed: 6, distance: Math.floor(metres / 100) * 100 };
+      const next = addToWorkout(w, before, now, null, 1);
+      assert.ok(next.distance >= w.distance, 'never goes back');
+      assert.ok(Math.abs(next.distance - metres) < 6, `${next.distance} instead of ${metres}`);
+      [w, before] = [next, now];
+    }
+    // A pause that clears the counter must not lose the metres after its last step.
+    const after = addToWorkout(w, before, { speed: 0, distance: 0 }, null, 1);
+    assert.equal(after.distance, w.distance);
+    assert.ok(addToWorkout(after, { distance: 0 }, { speed: 6, distance: 0 }, null, 1).distance > w.distance);
+  }
 });
