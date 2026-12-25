@@ -51,6 +51,8 @@ function Main() {
   const landscape = width > height;
   // A phone on its side has little height.
   const low = landscape && height < 500;
+  // Two rows of large numbers, or one row on short screens such as iPhone SE.
+  const tall = landscape || height >= 800;
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
   const running = moving || s.starting;
@@ -118,28 +120,36 @@ function Main() {
           </Tile>
         )}
 
-        <View style={[styles.row, styles.wrap, landscape && styles.fillRows]}>
-          <Time key={s.workout?.startedAt} duration={s.workout?.duration ?? 0} running={moving} />
-          <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
-          <Stat label="Kalorie" value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
-          <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
+        <View style={[tall ? styles.part : styles.row, landscape && styles.side]}>
+          <View style={[styles.row, (landscape || !tall) && styles.side]}>
+            <Time key={s.workout?.startedAt} tall={tall} duration={s.workout?.duration ?? 0} running={moving} />
+            <Stat label="Km" tall={tall} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
+          </View>
+          <View style={[styles.row, (landscape || !tall) && styles.side]}>
+            <Stat label="Kalorie" tall={tall} value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
+            <Stat label="Tętno" tall={tall} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
+          </View>
         </View>
       </View>
 
       <View key={`controls-${landscape}`} style={[styles.part, styles.side]}>
-        <View style={[styles.row, styles.favorites]}>
-          {s.favorites.map((kmh, i) => {
-            const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
-            return (
-              <Tile
-                key={i} style={[styles.favorite, landscape && styles.favoriteInRow, active && { backgroundColor: colors.text }]}
-                label={`Prędkość ${short(kmh)} km/h`} always selected={active}
-                disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
-              >
-                <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
-              </Tile>
-            );
-          })}
+        <View style={[landscape ? styles.row : styles.part, styles.side]}>
+          {[0, 2].map((first) => (
+            <View key={first} style={[styles.row, styles.side]}>
+              {s.favorites.slice(first, first + 2).map((kmh, i) => {
+                const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
+                return (
+                  <Tile
+                    key={i} style={[styles.favorite, active && { backgroundColor: colors.text }]}
+                    label={`Prędkość ${short(kmh)} km/h`} always selected={active}
+                    disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
+                  >
+                    <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
+                  </Tile>
+                );
+              })}
+            </View>
+          ))}
         </View>
         <Adjust
           label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
@@ -253,7 +263,7 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
 }
 
 /** The treadmill counts whole seconds. In between, this clock runs by itself, but never past the next second. */
-function Time({ duration, running }: { duration: number; running: boolean }) {
+function Time({ duration, running, tall }: { duration: number; running: boolean; tall: boolean }) {
   const [shown, setShown] = useState(duration);
   useEffect(() => {
     const from = Date.now();
@@ -270,25 +280,23 @@ function Time({ duration, running }: { duration: number; running: boolean }) {
     return () => clearInterval(timer);
   }, [duration, running]);
   return (
-    <Stat label="Czas" value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+    <Stat label="Czas" tall={tall} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
   );
 }
 
-function Stat({ label, value, small, color = colors.text }: {
+function Stat({ label, tall, value, small, color = colors.text }: {
   label: string;
+  tall: boolean;
   value: string;
   small?: string;
   color?: string;
 }) {
-  // Two rows of large numbers, or one row on short screens such as iPhone SE.
-  const { width, height } = useWindowDimensions();
-  const tall = height >= 800 || width > height;
   return (
-    <View style={[styles.tile, styles.stat, tall && styles.statTall]} accessible accessibilityLabel={`${label}: ${value}`}>
+    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
       <View style={styles.statRow}>
         <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-        {small && <Text style={[styles.label, tall && styles.smallTall]}>{small}</Text>}
+        {small && <Text style={[styles.label, tall ? styles.smallTall : styles.small]}>{small}</Text>}
       </View>
     </View>
   );
@@ -542,7 +550,6 @@ const styles = StyleSheet.create({
   landscape: { flexDirection: 'row' },
   part: { gap: 10 },
   side: { flex: 1 },
-  fillRows: { flex: 1, alignContent: 'stretch' },
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
@@ -554,15 +561,13 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
   message: { backgroundColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
-  stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
-  statTall: { flexBasis: '40%' },
+  stat: { flex: 1, paddingVertical: 6, paddingHorizontal: 2 },
   statRow: { flexDirection: 'row', alignItems: 'baseline', maxWidth: '100%' },
+  small: { fontSize: 11 },
   smallTall: { fontSize: 18 },
   statValue: { flexShrink: 1, fontSize: 28, fontFamily: fonts.bold },
   statValueTall: { fontSize: 54, lineHeight: 56 },
-  favorites: { flex: 1, flexWrap: 'wrap', alignContent: 'stretch' },
-  favorite: { flexGrow: 1, flexBasis: '40%', minHeight: 60 },
-  favoriteInRow: { flexBasis: '20%' },
+  favorite: { flex: 1, minHeight: 60 },
   favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
   wrap: { flexWrap: 'wrap' },
   setting: { flexGrow: 1, flexBasis: '40%', padding: 10, gap: 6 },
