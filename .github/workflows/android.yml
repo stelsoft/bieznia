@@ -18,13 +18,25 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # Compiled native code changes only with the packages, so most builds reuse it.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.cache/ccache
+          key: android-${{ hashFiles('package-lock.json', 'app.json') }}
+          restore-keys: android-
+      # React Native uses ccache by itself when it is installed.
+      - run: sudo apt-get install -y ccache
       - run: npx expo prebuild -p android
       # Signed with the public debug key of the Expo template: enough to install the APK by hand, not for Google Play.
       # The Sentry token uploads source maps.
       - env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-        run: ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          CCACHE_COMPILERCHECK: content
+        run: ./gradlew assembleRelease --build-cache --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         working-directory: android
       - run: mv android/app/build/outputs/apk/release/app-release.apk bieznia-Release.apk
       - uses: actions/upload-artifact@v7
