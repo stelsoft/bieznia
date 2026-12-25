@@ -262,6 +262,9 @@ function History({ workouts, onClose }: { workouts: Workout[]; onClose: () => vo
   );
 }
 
+// PostScript names of the fonts embedded by expo-font in app.json. Oxanium digits share one width.
+const fonts = { medium: 'Oxanium-Medium', bold: 'Oxanium-Bold', extraBold: 'Oxanium-ExtraBold' };
+
 const colors = {
   background: '#0b0f1a',
   tile: '#1a2233',
@@ -282,26 +285,26 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   disabled: { opacity: 0.35 },
   chip: { flex: 1, minHeight: 52, padding: 6 },
-  chipText: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  label: { color: colors.muted, fontSize: 14 },
+  chipText: { color: colors.text, fontSize: 17, fontFamily: fonts.bold },
+  label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
   message: { backgroundColor: colors.auto, padding: 12 },
-  messageText: { color: colors.background, fontSize: 16, fontWeight: '600' },
+  messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
   stats: { flexWrap: 'wrap' },
   stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
   statTall: { flexBasis: '40%' },
-  statValue: { fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  statValueTall: { fontSize: 48, lineHeight: 52 },
+  statValue: { fontSize: 28, fontFamily: fonts.bold },
+  statValueTall: { fontSize: 54, lineHeight: 56 },
   adjust: { flex: 1 },
   step: { flex: 1 },
-  stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontWeight: '500' },
+  stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontFamily: fonts.medium },
   value: { flex: 1.3 },
-  valueText: { fontSize: 48, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  valueText: { fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
   action: { minHeight: 64, padding: 8 },
-  actionText: { color: colors.text, fontSize: 20, fontWeight: '700' },
+  actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
   main: { flex: 1, minHeight: 84 },
-  mainText: { color: colors.background, fontSize: 28, fontWeight: '900' },
-  title: { color: colors.text, fontSize: 28, fontWeight: '800' },
-  hint: { color: colors.muted, fontSize: 16 },
+  mainText: { color: colors.background, fontSize: 30, fontFamily: fonts.extraBold },
+  title: { color: colors.text, fontSize: 28, fontFamily: fonts.extraBold },
+  hint: { color: colors.muted, fontSize: 16, fontFamily: fonts.medium },
   item: { minHeight: 64, padding: 12, marginBottom: 10 },
-  itemText: { color: colors.text, fontSize: 18, fontWeight: '600' },
+  itemText: { color: colors.text, fontSize: 18, fontFamily: fonts.bold },
 });

@@ -23,6 +23,16 @@
         {
           "bluetoothAlwaysPermission": "Aplikacja łączy się z bieżnią i opaską, aby odczytywać trening i sterować prędkością."
         }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/oxanium/500Medium/Oxanium_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/oxanium/700Bold/Oxanium_700Bold.ttf",
+            "./node_modules/@expo-google-fonts/oxanium/800ExtraBold/Oxanium_800ExtraBold.ttf"
+          ]
+        }
       ]
     ],
     "platforms": [
