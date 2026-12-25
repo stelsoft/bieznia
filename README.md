@@ -14,8 +14,15 @@ Opaska musi udostępniać tętno przez standardową usługę Bluetooth Heart Rat
 
 Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.
 
-- Mac z Xcode: `npm install`, potem `npx expo run:ios --device --configuration Release`
-- Bez Maca, z płatnym kontem Apple Developer: `npx eas-cli@latest build -p ios --profile preview`
+| | Wersja dev (kod z Metro na komputerze) | Wersja samodzielna |
+|---|---|---|
+| Mac z Xcode | `npx expo run:ios --device` | `npx expo run:ios --device --configuration Release` |
+| Płatne konto Apple Developer | `npx eas-cli@latest build -p ios --profile development` | `npx eas-cli@latest build -p ios --profile preview` |
+| Darmowe Apple ID, bez Maca | `gh workflow run iOS -f configuration=Debug` | `gh workflow run iOS -f configuration=Release` |
+
+Workflow tworzy niepodpisany plik IPA (`gh run download`). Podpisz go i zainstaluj programem Sideloadly lub AltStore. Z darmowym Apple ID podpis wygasa po 7 dniach.
+
+Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelopera, uruchom na komputerze `npm install` i `npm start`, po czym w tej samej sieci Wi-Fi zeskanuj kod QR aparatem.
 
 ## Testy
 

@@ -1,0 +1,44 @@
+name: iOS
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Debug łączy się z Metro na komputerze, Release działa samodzielnie
+        type: choice
+        options: [Debug, Release]
+        default: Debug
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CONFIGURATION: ${{ inputs.configuration }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx expo prebuild -p ios
+      # Unsigned: the IPA is signed with the owner's Apple ID during installation.
+      - run: >
+          set -o pipefail;
+          xcodebuild -workspace ios/Bieznia.xcworkspace -scheme Bieznia -configuration "$CONFIGURATION"
+          -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log | grep -E 'error:|warning: unre|BUILD' || (tail -80 xcodebuild.log; exit 1)
+      - run: |
+          mkdir Payload
+          cp -R "build/Build/Products/$CONFIGURATION-iphoneos/Bieznia.app" Payload/
+          zip -qry "bieznia-$CONFIGURATION.ipa" Payload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bieznia-${{ inputs.configuration }}
+          path: bieznia-${{ inputs.configuration }}.ipa
+          retention-days: 14
