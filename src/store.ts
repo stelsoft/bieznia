@@ -15,6 +15,7 @@ type Link = 'off' | 'connecting' | 'on';
 type State = Settings & {
   bluetooth: BleState;
   links: Record<Role, Link>;
+  scanning: boolean;
   found: Peripheral[];
   range: ftms.SpeedRange;
   speed: number;
@@ -33,9 +34,11 @@ type State = Settings & {
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3,
+  keepAwake: true, dimAfter: 0, dimLevel: 70,
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
+  scanning: false,
   found: [],
   range: ftms.DEFAULT_RANGE,
   speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, starting: false,
@@ -61,9 +64,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep } = state;
+  const { devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -188,11 +191,15 @@ function linkLost(role: Role) {
 }
 
 export function scan() {
-  set({ found: [] });
-  BleManager.scan({}).catch((e) => fail('Nie udało się rozpocząć wyszukiwania.', { cause: cause(e) }));
+  set({ found: [], scanning: true });
+  BleManager.scan({ seconds: 15 }).catch((e) => {
+    set({ scanning: false });
+    fail('Nie udało się rozpocząć wyszukiwania.', { cause: cause(e) });
+  });
 }
 
 export const stopScan = () => {
+  set({ scanning: false });
   BleManager.stopScan().catch(() => {});
 };
 
@@ -373,6 +380,16 @@ export const changeFavorite = (index: number, direction: 1 | -1) =>
     favorites: state.favorites.map((f, i) => (i === index ? moved(f, direction, 0.1) : f)),
   });
 
+export const toggleKeepAwake = () => setSettings({ keepAwake: !state.keepAwake });
+
+const DIM_AFTER = [0, 15, 30, 60, 120, 300];
+
+export const changeDimAfter = (direction: 1 | -1) =>
+  setSettings({ dimAfter: DIM_AFTER[DIM_AFTER.indexOf(state.dimAfter) + direction] ?? state.dimAfter });
+
+export const changeDimLevel = (direction: 1 | -1) =>
+  setSettings({ dimLevel: Math.min(90, Math.max(10, state.dimLevel + direction * 10)) });
+
 // ---- Automatic speed ----
 
 let hrSamples: HrSample[] = [];
@@ -509,7 +526,7 @@ function onHeartRate(bytes: number[]) {
 
 BleManager.onDidUpdateState(({ state: bluetooth }) => {
   const wasOn = state.bluetooth === BleState.On;
-  set({ bluetooth });
+  set(bluetooth === BleState.On ? { bluetooth } : { bluetooth, scanning: false });
   for (const role of ['treadmill', 'band'] as const) {
     if (bluetooth === BleState.On) {
       if (!wasOn) connect(role);
@@ -526,6 +543,8 @@ BleManager.onDiscoverPeripheral((p) => {
   const known = state.found.some((x) => x.id === p.id);
   set({ found: known ? state.found.map((x) => (x.id === p.id ? p : x)) : [...state.found, p] });
 });
+
+BleManager.onStopScan(() => set({ scanning: false }));
 
 BleManager.onDisconnectPeripheral(({ peripheral }) => {
   for (const role of ['treadmill', 'band'] as const) {

@@ -10,6 +10,11 @@ export type Settings = {
   favorites: number[];
   /** Change made by one tap on - or + on the main screen, km/h. */
   speedStep: number;
+  keepAwake: boolean;
+  /** Seconds without a touch before the screen dims, 0 for never. */
+  dimAfter: number;
+  /** How much darker the dimmed screen is, %. */
+  dimLevel: number;
 };
 
 const settingsFile = new File(Paths.document, 'settings.json');

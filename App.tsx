@@ -1,7 +1,9 @@
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View,
+} from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
@@ -25,8 +27,10 @@ const BLUETOOTH: Partial<Record<BleState, string>> = {
   [BleState.Unsupported]: 'To urządzenie nie obsługuje Bluetooth LE.',
 };
 
+/** The current touch lights up the dimmed screen. Only belt controls react to it as well. */
+let wakingTouch = false;
+
 export default function App() {
-  useKeepAwake();
   useEffect(() => {
     store.begin();
   }, []);
@@ -42,109 +46,145 @@ function Main() {
   const s = useStore();
   const [picking, setPicking] = useState<Role | null>(null);
   const [settings, setSettings] = useState(false);
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+  // A phone on its side has little height.
+  const low = landscape && height < 500;
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
   const running = moving || s.starting;
   const canSteer = connected && moving && !s.pending;
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
 
+  useEffect(() => {
+    if (!s.keepAwake) return;
+    activateKeepAwakeAsync().catch(() => {});
+    return () => {
+      deactivateKeepAwake().catch(() => {});
+    };
+  }, [s.keepAwake]);
+
+  const [dimmed, setDimmed] = useState(false);
+  const [touches, setTouches] = useState(0);
+  const dimAfter = s.keepAwake && !picking && !settings ? s.dimAfter : 0;
+  // Every touch and every new message lights the screen up again.
+  useEffect(() => {
+    setDimmed(false);
+    if (!dimAfter) return;
+    const timer = setTimeout(() => setDimmed(true), dimAfter * 1000);
+    return () => clearTimeout(timer);
+  }, [dimAfter, touches, message]);
+
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.row}>
-        <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
-        <Device role="band" label="Opaska" onPress={setPicking} />
-        <Tile style={styles.chip} label="Ustawienia" onPress={() => setSettings(true)}>
-          <Text style={styles.chipText}>Ustawienia</Text>
-        </Tile>
-      </View>
+    <SafeAreaView
+      style={[styles.screen, landscape && styles.landscape]}
+      onStartShouldSetResponderCapture={() => {
+        wakingTouch = dimmed;
+        setTouches((n) => n + 1);
+        return false;
+      }}
+    >
+      <View style={[styles.part, landscape && styles.side]}>
+        <View style={styles.row}>
+          <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
+          <Device role="band" label="Opaska" onPress={setPicking} />
+          <Tile style={styles.chip} label="Ustawienia" onPress={() => setSettings(true)}>
+            <Text style={styles.chipText}>Ustawienia</Text>
+          </Tile>
+        </View>
 
-      {message && (
-        <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
-          <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
-        </Tile>
-      )}
-
-      <View style={[styles.row, styles.wrap]}>
-        <Time key={s.workout?.startedAt} duration={s.workout?.duration ?? 0} running={moving} />
-        <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
-        <Stat label="Kalorie" value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
-        <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
-      </View>
-
-      <View style={[styles.row, styles.favorites]}>
-        {s.favorites.map((kmh, i) => {
-          const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
-          return (
-            <Tile
-              key={i} style={[styles.favorite, active && { backgroundColor: colors.text }]}
-              label={`Prędkość ${short(kmh)} km/h`} selected={active}
-              disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
-            >
-              <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
-            </Tile>
-          );
-        })}
-      </View>
-      <Adjust
-        label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
-        note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
-        reached={s.wanted === null || s.auto}
-        disabled={!canSteer} onChange={store.changeSpeed}
-      />
-
-      <Tile
-        style={[styles.action, s.auto && { backgroundColor: colors.auto }]}
-        label="Prędkość automatyczna z tętna" selected={s.auto}
-        disabled={!s.auto && (!connected || s.hr === null)} onPress={store.toggleAuto}
-      >
-        <Text style={[styles.actionText, s.auto && { color: colors.background }]}>
-          {s.auto ? `AUTO: utrzymuję ${s.targetHr}` : 'AUTO wyłączone'}
-        </Text>
-        <Text style={[styles.label, s.auto && { color: colors.background }]}>
-          {s.auto ? `Limit ${short(s.limit)} km/h`
-            : s.hr === null ? 'Wymaga tętna z opaski'
-            : `Cel ${s.targetHr} ud./min, limit ${short(s.limit)} km/h`}
-        </Text>
-      </Tile>
-
-      <View style={styles.row}>
-        {running ? (
-          <MainButton
-            label="Pauza" color={colors.auto} busy={s.pending === 'pause'}
-            disabled={!canSteer} onPress={store.pause}
-          />
-        ) : (
-          <MainButton
-            label={s.paused ? 'Wznów' : 'Start'} color={colors.start} busy={s.pending === 'start'}
-            disabled={!connected || s.pending !== null} onPress={store.start}
-          />
+        {message && (
+          <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
+            <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
+          </Tile>
         )}
-        {/* STOP waits only for its own answer, never for the one to another button. */}
-        {(running || s.paused) && (
-          <MainButton
-            label="Stop" color={colors.stop} busy={s.pending === 'stop'}
-            disabled={!connected || s.pending === 'stop'} onPress={store.stop}
-          />
-        )}
+
+        <View style={[styles.row, styles.wrap, landscape && styles.fillRows]}>
+          <Time key={s.workout?.startedAt} duration={s.workout?.duration ?? 0} running={moving} />
+          <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
+          <Stat label="Kalorie" value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
+          <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
+        </View>
       </View>
 
+      <View style={[styles.part, styles.side]}>
+        <View style={[styles.row, styles.favorites]}>
+          {s.favorites.map((kmh, i) => {
+            const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
+            return (
+              <Tile
+                key={i} style={[styles.favorite, landscape && styles.favoriteInRow, active && { backgroundColor: colors.text }]}
+                label={`Prędkość ${short(kmh)} km/h`} always selected={active}
+                disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
+              >
+                <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
+              </Tile>
+            );
+          })}
+        </View>
+        <Adjust
+          label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
+          note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
+          reached={s.wanted === null || s.auto}
+          low={low} disabled={!canSteer} onChange={store.changeSpeed}
+        />
+
+        <Tile
+          style={[styles.action, low && styles.actionLow, s.auto && { backgroundColor: colors.auto }]}
+          label="Prędkość automatyczna z tętna" selected={s.auto}
+          disabled={!s.auto && (!connected || s.hr === null)} onPress={store.toggleAuto}
+        >
+          <Text style={[styles.actionText, s.auto && { color: colors.background }]}>
+            {s.auto ? `AUTO: utrzymuję ${s.targetHr}` : 'AUTO wyłączone'}
+          </Text>
+          <Text style={[styles.label, s.auto && { color: colors.background }]}>
+            {s.auto ? `Limit ${short(s.limit)} km/h`
+              : s.hr === null ? 'Wymaga tętna z opaski'
+              : `Cel ${s.targetHr} ud./min, limit ${short(s.limit)} km/h`}
+          </Text>
+        </Tile>
+
+        <View style={styles.row}>
+          {running ? (
+            <MainButton
+              label="Pauza" color={colors.auto} low={low} busy={s.pending === 'pause'}
+              disabled={!canSteer} onPress={store.pause}
+            />
+          ) : (
+            <MainButton
+              label={s.paused ? 'Wznów' : 'Start'} color={colors.start} low={low} busy={s.pending === 'start'}
+              disabled={!connected || s.pending !== null} onPress={store.start}
+            />
+          )}
+          {/* STOP waits only for its own answer, never for the one to another button. */}
+          {(running || s.paused) && (
+            <MainButton
+              label="Stop" color={colors.stop} low={low} busy={s.pending === 'stop'}
+              disabled={!connected || s.pending === 'stop'} onPress={store.stop}
+            />
+          )}
+        </View>
+      </View>
+
+      {dimmed && <View style={[styles.dim, { opacity: s.dimLevel / 100 }]} />}
       {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
     </SafeAreaView>
   );
 }
 
-function MainButton({ label, color, busy, disabled, onPress }: {
+function MainButton({ label, color, low, busy, disabled, onPress }: {
   label: string;
   color: string;
+  low: boolean;
   busy: boolean;
   disabled: boolean;
   onPress: () => void;
 }) {
   return (
     <Tile
-      style={[styles.action, styles.main, !busy && { backgroundColor: color }]}
-      label={label} busy={busy} disabled={disabled} onPress={onPress}
+      style={[styles.action, styles.main, low && styles.mainLow, !busy && { backgroundColor: color }]}
+      label={label} always busy={busy} disabled={disabled} onPress={onPress}
     >
       {busy && <ActivityIndicator color={colors.text} />}
       <Text style={[styles.mainText, busy && { color: colors.muted }]}>{label.toUpperCase()}</Text>
@@ -152,8 +192,10 @@ function MainButton({ label, color, busy, disabled, onPress }: {
   );
 }
 
-function Tile({ label, selected, busy, disabled, style, onPress, children }: {
+function Tile({ label, always, selected, busy, disabled, style, onPress, children }: {
   label: string;
+  /** Works on a dimmed screen too. */
+  always?: boolean;
   selected?: boolean;
   busy?: boolean;
   disabled?: boolean;
@@ -164,7 +206,11 @@ function Tile({ label, selected, busy, disabled, style, onPress, children }: {
   return (
     <Pressable
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, busy, disabled }}
-      disabled={disabled} onPress={onPress}
+      disabled={disabled}
+      onPress={() => {
+        if (always || !wakingTouch) onPress();
+        wakingTouch = false;
+      }}
       style={({ pressed }) => [styles.tile, style, pressed && styles.pressed, disabled && !busy && styles.disabled]}
     >
       {children}
@@ -180,7 +226,10 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
   return (
     <Tile style={styles.chip} label={`${label}: ${status}`} onPress={() => onPress(role)}>
       <Text style={styles.chipText}>{label}</Text>
-      <Text style={[styles.label, link === 'on' && { color: noPulse ? colors.auto : colors.start }]}>{status}</Text>
+      <View style={styles.busyRow}>
+        {link === 'connecting' && <ActivityIndicator size="small" color={colors.muted} />}
+        <Text style={[styles.label, link === 'on' && { color: noPulse ? colors.auto : colors.start }]}>{status}</Text>
+      </View>
     </Tile>
   );
 }
@@ -214,7 +263,8 @@ function Stat({ label, value, small, color = colors.text }: {
   color?: string;
 }) {
   // Two rows of large numbers, or one row on short screens such as iPhone SE.
-  const tall = useWindowDimensions().height >= 800;
+  const { width, height } = useWindowDimensions();
+  const tall = height >= 800 || width > height;
   return (
     <View style={[styles.tile, styles.stat, tall && styles.statTall]} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
@@ -226,26 +276,27 @@ function Stat({ label, value, small, color = colors.text }: {
   );
 }
 
-function Adjust({ label, unit, value, note, reached, disabled, onChange }: {
+function Adjust({ label, unit, value, note, reached, low, disabled, onChange }: {
   label: string;
   unit: string;
   value: string;
   note?: string;
   /** False until the belt gets to the speed shown. */
   reached: boolean;
+  low: boolean;
   disabled?: boolean;
   onChange: (direction: 1 | -1) => void;
 }) {
   return (
-    <View style={[styles.row, styles.adjust]}>
-      <Tile style={styles.step} label={`${label}: mniej`} disabled={disabled} onPress={() => onChange(-1)}>
+    <View style={[styles.row, styles.adjust, low && styles.adjustLow]}>
+      <Tile always style={styles.step} label={`${label}: mniej`} disabled={disabled} onPress={() => onChange(-1)}>
         <Text style={styles.stepText}>−</Text>
       </Tile>
       <View style={[styles.tile, styles.value]} accessible accessibilityLabel={`${label}: ${value} ${unit}`}>
         <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{note ?? `${label}, ${unit}`}</Text>
         <Text style={[styles.valueText, !reached && { color: colors.muted }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       </View>
-      <Tile style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
+      <Tile always style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
         <Text style={styles.stepText}>+</Text>
       </Tile>
     </View>
@@ -281,12 +332,16 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
 }
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
+  const sides = { paddingLeft: 20 + left, paddingRight: 20 + right };
   // On Android the sheet covers the whole screen, also under the system bars.
   const bars = Platform.OS === 'android' && { paddingTop: 20 + top, paddingBottom: 20 + bottom };
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={[styles.screen, styles.sheet, bars]}>
+    <Modal
+      animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}
+      supportedOrientations={['portrait', 'landscape']}
+    >
+      <View style={[styles.screen, styles.sheet, sides, bars]}>
         <Text style={styles.title} accessibilityRole="header">{title}</Text>
         <View style={styles.fill}>{children}</View>
         <Tile style={styles.action} label="Zamknij" onPress={onClose}>
@@ -298,7 +353,8 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
-  const { found, devices, bluetooth } = useStore();
+  const { found, devices, bluetooth, links, scanning } = useStore();
+  const connecting = links[role] === 'connecting';
   const saved = devices[role];
   const matches = (p: (typeof found)[number]) => !!p.advertising.serviceUUIDs?.includes(store.SERVICES[role]);
   const sorted = [...found].sort((a, b) => Number(matches(b)) - Number(matches(a)));
@@ -308,27 +364,42 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
   };
   return (
     <Sheet title={role === 'treadmill' ? 'Wybierz bieżnię' : 'Wybierz opaskę'} onClose={close}>
-      <Text style={styles.hint}>
-        {role === 'treadmill'
-          ? 'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.'
-          : 'Xiaomi: w opasce włącz Ustawienia > udostępnianie tętna (Share HR). Polar: załóż czujnik, a w zegarku włącz „Share HR” przed startem treningu.'}
-      </Text>
-      {saved && (
-        <Tile style={styles.item} label={`Rozłącz ${saved.name}`} onPress={() => store.forget(role)}>
-          <Text style={styles.itemText}>{saved.name}</Text>
-          <Text style={[styles.label, { color: colors.heart }]}>Rozłącz i zapomnij</Text>
-        </Tile>
-      )}
-      <Tile style={styles.item} label="Szukaj urządzeń" disabled={bluetooth !== BleState.On} onPress={store.scan}>
-        <Text style={styles.itemText}>Szukaj urządzeń</Text>
-      </Tile>
       <FlatList
+        ListHeaderComponent={
+          <>
+            <Text style={styles.hint}>
+              {role === 'treadmill'
+                ? 'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.'
+                : 'Xiaomi: w opasce włącz Ustawienia > udostępnianie tętna (Share HR). Polar: załóż czujnik, a w zegarku włącz „Share HR” przed startem treningu.'}
+            </Text>
+            {saved && (
+              <Tile style={styles.item} label={`Rozłącz ${saved.name}`} onPress={() => store.forget(role)}>
+                <View style={styles.busyRow}>
+                  {connecting && <ActivityIndicator color={colors.text} />}
+                  <Text style={styles.itemText}>{connecting ? `Łączę: ${saved.name}` : saved.name}</Text>
+                </View>
+                <Text style={[styles.label, { color: colors.heart }]}>Rozłącz i zapomnij</Text>
+              </Tile>
+            )}
+            <Tile
+              style={styles.item} label="Szukaj urządzeń" busy={scanning}
+              disabled={bluetooth !== BleState.On || scanning || connecting} onPress={store.scan}
+            >
+              <View style={styles.busyRow}>
+                {scanning && <ActivityIndicator color={colors.text} />}
+                <Text style={[styles.itemText, scanning && { color: colors.muted }]}>
+                  {scanning ? 'Szukam urządzeń…' : 'Szukaj urządzeń'}
+                </Text>
+              </View>
+            </Tile>
+          </>
+        }
         data={sorted} keyExtractor={(p) => p.id}
         renderItem={({ item }) => {
           const name = item.name ?? item.advertising.localName ?? item.id;
           return (
             <Tile
-              style={styles.item} label={name}
+              style={styles.item} label={name} disabled={connecting}
               onPress={() => {
                 store.choose(role, { id: item.id, name });
                 close();
@@ -375,6 +446,27 @@ function Settings({ onClose }: { onClose: () => void }) {
                 />
               ))}
             </View>
+            <Text style={styles.section} accessibilityRole="header">Ekran</Text>
+            <Tile
+              style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
+              onPress={store.toggleKeepAwake}
+            >
+              <Text style={styles.itemText}>Ekran zawsze włączony</Text>
+              <Text style={[styles.itemText, { color: s.keepAwake ? colors.start : colors.muted }]}>
+                {s.keepAwake ? 'tak' : 'nie'}
+              </Text>
+            </Tile>
+            {s.keepAwake && (
+              <View style={[styles.row, styles.wrap]}>
+                <Setting
+                  label="Przyciemnij po" unit="s" value={s.dimAfter ? String(s.dimAfter) : 'nigdy'}
+                  onChange={store.changeDimAfter}
+                />
+                <Setting
+                  label="Przyciemnienie" unit="%" value={String(s.dimLevel)} onChange={store.changeDimLevel}
+                />
+              </View>
+            )}
             <Text style={styles.section} accessibilityRole="header">Historia treningów</Text>
           </View>
         }
@@ -428,6 +520,11 @@ const colors = {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 10, gap: 10 },
+  landscape: { flexDirection: 'row' },
+  part: { gap: 10 },
+  side: { flex: 1 },
+  fillRows: { flex: 1, alignContent: 'stretch' },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000', pointerEvents: 'none' },
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
@@ -447,6 +544,7 @@ const styles = StyleSheet.create({
   statValueTall: { fontSize: 54, lineHeight: 56 },
   favorites: { flex: 1, flexWrap: 'wrap', alignContent: 'stretch' },
   favorite: { flexGrow: 1, flexBasis: '40%', minHeight: 60 },
+  favoriteInRow: { flexBasis: '20%' },
   favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
   wrap: { flexWrap: 'wrap' },
   setting: { flexGrow: 1, flexBasis: '40%', padding: 10, gap: 6 },
@@ -458,18 +556,23 @@ const styles = StyleSheet.create({
   settings: { gap: 10, marginBottom: 10 },
   section: { color: colors.text, fontSize: 20, fontFamily: fonts.bold, marginTop: 14 },
   adjust: { height: 88 },
+  adjustLow: { height: 76 },
   step: { flex: 1 },
   stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontFamily: fonts.medium },
   value: { flex: 1.3 },
   valueText: { color: colors.speed, fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
   action: { minHeight: 64, padding: 8 },
+  actionLow: { minHeight: 52, padding: 4 },
+  mainLow: { minHeight: 64 },
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
   main: { flex: 1, minHeight: 84, flexDirection: 'row', gap: 10 },
   mainText: { color: colors.background, fontSize: 30, fontFamily: fonts.extraBold },
   title: { color: colors.text, fontSize: 28, fontFamily: fonts.extraBold },
-  hint: { color: colors.muted, fontSize: 16, fontFamily: fonts.medium },
+  hint: { color: colors.muted, fontSize: 16, fontFamily: fonts.medium, marginBottom: 10 },
   item: { minHeight: 64, padding: 12, marginBottom: 10 },
+  toggle: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, marginBottom: 0 },
   results: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 14, rowGap: 2, marginTop: 4 },
   result: { color: colors.text, fontSize: 16, fontFamily: fonts.medium },
+  busyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   itemText: { color: colors.text, fontSize: 18, fontFamily: fonts.bold },
 });

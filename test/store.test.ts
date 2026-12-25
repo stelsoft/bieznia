@@ -264,3 +264,13 @@ test('the wanted speed waits as long as the belt is still changing its speed', (
   assert.equal(store.useStore().wanted, null);
   clock.mock.restore();
 });
+
+test('searching ends by itself, when Bluetooth goes off and when the list is closed', () => {
+  const scanning = () => store.useStore().scanning;
+  for (const end of [() => ble.on.onStopScan({}), () => ble.on.onDidUpdateState({ state: 'off' }), store.stopScan]) {
+    store.scan();
+    assert.equal(scanning(), true);
+    end();
+    assert.equal(scanning(), false);
+  }
+});
