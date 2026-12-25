@@ -508,6 +508,8 @@ function persistWorkout() {
   }
 }
 
+export const inWorkout = () => state.workout !== null;
+
 function finishWorkout() {
   clearTimeout(silenceTimer);
   ending = false;

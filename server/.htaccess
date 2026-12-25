@@ -1,0 +1,5 @@
+# Expo Updates protocol. The app sends its platform and runtime version in headers.
+Options -Indexes
+RewriteEngine On
+RewriteCond %{HTTP:expo-platform}/%{HTTP:expo-runtime-version} ^((ios|android)/[0-9a-f]+)$
+RewriteRule ^manifest$ manifests/%1.multipart [L]

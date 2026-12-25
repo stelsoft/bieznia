@@ -1,6 +1,7 @@
 import * as Brightness from 'expo-brightness';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
+import * as Updates from 'expo-updates';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View,
@@ -85,7 +86,8 @@ function Main() {
   useEffect(() => {
     if (!dimmed) return;
     const dimming = Brightness.getBrightnessAsync().then(async (before) => {
-      await Brightness.setBrightnessAsync(before * (1 - s.dimLevel / 100));
+      // The iPhone backlight is at its minimum by about 90%, an overlay does the rest.
+      await Brightness.setBrightnessAsync(before * (1 - Math.min(90, s.dimLevel) / 100));
       return before;
     });
     return () => {
@@ -195,6 +197,7 @@ function Main() {
         </View>
       </View>
 
+      {dimmed && s.dimLevel > 90 && <View style={[styles.dim, { opacity: 1 - (100 - s.dimLevel) / 10 }]} />}
       {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
       {settings && <Settings onClose={() => setSettings(false)} />}
     </SafeAreaView>
@@ -442,6 +445,52 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
   );
 }
 
+/** Updates also download by themselves at launch and start with the next one. This applies them at once. */
+function UpdateTile() {
+  const { workout } = useStore();
+  const { isUpdatePending } = Updates.useUpdates();
+  const [status, setStatus] = useState<'checking' | 'latest' | 'failed' | null>(null);
+  if (!Updates.isEnabled) return null;
+
+  const update = async () => {
+    setStatus('checking');
+    try {
+      const { isAvailable } = await Updates.checkForUpdateAsync();
+      if (isAvailable) await Updates.fetchUpdateAsync();
+      if (!isAvailable && !isUpdatePending) {
+        setStatus('latest');
+        return;
+      }
+      setStatus(null);
+      // A reload drops the connection to the treadmill, and the belt may have been started in the meantime.
+      if (!store.inWorkout()) await Updates.reloadAsync();
+    } catch {
+      setStatus('failed');
+    }
+  };
+  const text = status === 'checking' ? 'sprawdzam…'
+    : status === 'latest' ? 'najnowsza'
+    : status === 'failed' ? 'nie udało się'
+    : isUpdatePending ? 'wczytaj nową' : 'sprawdź';
+  return (
+    <>
+      <Text style={styles.section} accessibilityRole="header">Aktualizacja</Text>
+      <Tile
+        style={[styles.item, styles.toggle]} label={`Aktualizacja: ${text}`} busy={status === 'checking'}
+        disabled={status === 'checking' || workout !== null} onPress={update}
+      >
+        <Text style={styles.label}>
+          Wersja z {Updates.createdAt?.toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
+        </Text>
+        <View style={styles.busyRow}>
+          {status === 'checking' && <ActivityIndicator color={colors.text} />}
+          <Text style={[styles.itemText, { color: isUpdatePending ? colors.start : colors.text }]}>{text}</Text>
+        </View>
+      </Tile>
+    </>
+  );
+}
+
 function Settings({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const [workouts] = useState(loadWorkouts);
@@ -498,6 +547,7 @@ function Settings({ onClose }: { onClose: () => void }) {
                 />
               </View>
             )}
+            <UpdateTile />
             <Text style={styles.section} accessibilityRole="header">Historia treningów</Text>
           </View>
         }
@@ -554,6 +604,7 @@ const styles = StyleSheet.create({
   landscape: { flexDirection: 'row' },
   part: { gap: 10 },
   side: { flex: 1 },
+  dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000', pointerEvents: 'none' },
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },

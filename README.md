@@ -47,6 +47,14 @@ Podczas treningu powiadomienie „Trening trwa” utrzymuje aplikację aktywną 
 
 Z podłączonym telefonem i Android SDK: `npm run android`.
 
+## Aktualizacje bez instalowania
+
+`gh workflow run Update` wysyła kod JavaScript na `https://bieznia.stelsoft.pl/app`. Aplikacja pobiera go przy uruchomieniu i włącza przy następnym. Od razu wczytuje go Ustawienia > Aktualizacja.
+
+Aktualizacja trafia tylko do aplikacji z tą samą częścią natywną (`app.config.js`). Po zmianie paczek npm, `app.json` lub `plugins/` trzeba zainstalować nowy plik IPA lub APK.
+
+Workflow używa sekretów `FTP_USERNAME`, `FTP_PASSWORD` i `UPDATES_PRIVATE_KEY`. Aplikacja odrzuca pliki bez podpisu zgodnego z `certs/updates-certificate.pem`. Po zgubieniu klucza trzeba utworzyć nową parę (`npx expo-updates codesigning:generate`) i zainstalować aplikację od nowa.
+
 ## Sentry
 
 Błędy, logi i pomiary trafiają do projektu `stelsoft/bieznia`. Tętno i dotknięcia ekranu nie są wysyłane.

@@ -40,3 +40,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# public half of the key that signs updates
+!/certs/updates-certificate.pem

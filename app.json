@@ -95,6 +95,14 @@
     "platforms": [
       "ios",
       "android"
-    ]
+    ],
+    "updates": {
+      "url": "https://bieznia.stelsoft.pl/app/manifest",
+      "codeSigningCertificate": "./certs/updates-certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      }
+    }
   }
 }

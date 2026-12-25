@@ -1,0 +1,5 @@
+RewriteEngine Off
+AddType "multipart/mixed; boundary=bieznia" .multipart
+Header set expo-protocol-version "1"
+Header set expo-sfv-version "0"
+Header set Cache-Control "private, max-age=0, no-store"

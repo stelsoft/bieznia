@@ -1,0 +1,60 @@
+name: Update
+# Sends the JavaScript of the app to phones without a new IPA or APK.
+# Phones accept it only when nothing native has changed since their build, see app.config.js.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: update
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SITE: bieznia.stelsoft.pl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - env:
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: npx expo export -p ios -p android --source-maps --output-dir dist
+      - env:
+          UPDATES_PRIVATE_KEY: ${{ secrets.UPDATES_PRIVATE_KEY }}
+        run: node scripts/build-update.mjs dist site
+      - env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: stelsoft
+          SENTRY_PROJECT: bieznia
+        run: npx sentry-expo-upload-sourcemaps dist
+      # The manifests go last: phones must not hear about files that are not there yet.
+      - env:
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        working-directory: site
+        run: |
+          for file in assets/* .htaccess manifests/.htaccess manifests/*/*; do
+            echo "$file"
+            curl -sS --fail --ssl-reqd --retry 3 --ftp-create-dirs -u "$FTP_USERNAME:$FTP_PASSWORD" -T "$file" "ftp://$SITE/app/$file"
+          done
+      - name: Check what phones receive
+        working-directory: site
+        run: |
+          for platform in ios android; do
+            file=$(ls manifests/$platform/*)
+            curl -sS --fail -D headers -o body -H "expo-platform: $platform" \
+              -H "expo-runtime-version: $(basename "$file" .multipart)" "https://$SITE/app/manifest"
+            cat headers
+            cmp body "$file"
+            grep -qi '^content-type: multipart/mixed; *boundary=bieznia' headers
+            grep -qi '^expo-protocol-version: 1' headers
+          done
+          for file in assets/*; do curl -sS --fail "https://$SITE/app/$file" | cmp - "$file"; done
