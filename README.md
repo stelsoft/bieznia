@@ -2,6 +2,12 @@
 
 Aplikacja iOS (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS.
 
+| AUTO | Pauza | Brak tętna |
+|---|---|---|
+| <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 130"> | <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Komunikat o braku tętna z opaski"> |
+
+Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
+
 - Odczyt prędkości, dystansu, czasu i kalorii z bieżni, zapis treningów w telefonie.
 - Sterowanie: start, pauza, stop, prędkość. Pauza do 30 minut nie kończy treningu.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
