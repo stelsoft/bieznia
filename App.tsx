@@ -60,8 +60,8 @@ function Main() {
 
       <View style={[styles.row, styles.wrap]}>
         <Stat label="Czas" value={clock(s.workout?.duration ?? 0)} />
-        <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} />
-        <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} />
+        <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
+        <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} color={colors.kcal} />
         <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
       </View>
 
@@ -310,14 +310,25 @@ function Settings({ onClose }: { onClose: () => void }) {
         data={workouts} keyExtractor={(w) => String(w.startedAt)}
         ListEmptyComponent={<Text style={styles.hint}>Tu pojawią się treningi zapisane z bieżni.</Text>}
         renderItem={({ item: w }) => (
-          <View style={[styles.tile, styles.item]}>
+          <View style={[styles.tile, styles.item]} accessible>
             <Text style={styles.itemText}>
               {new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
             </Text>
-            <Text style={styles.hint}>
-              {`${clock(w.duration)} · ${decimal(w.distance / 1000, 2)} km · ${w.kcal} kcal`}
-              {w.hrCount > 0 && ` · tętno śr. ${Math.round(w.hrSum / w.hrCount)}, maks. ${w.hrMax}`}
-            </Text>
+            <View style={styles.results}>
+              <Text style={styles.result}>{clock(w.duration)}</Text>
+              <Text style={[styles.result, { color: colors.distance }]}>{decimal(w.distance / 1000, 2)} km</Text>
+              {w.duration > 0 && (
+                <Text style={[styles.result, { color: colors.speed }]}>
+                  śr. {decimal((w.distance / w.duration) * 3.6)} km/h
+                </Text>
+              )}
+              <Text style={[styles.result, { color: colors.kcal }]}>{w.kcal} kcal</Text>
+              {w.hrCount > 0 && (
+                <Text style={[styles.result, { color: colors.heart }]}>
+                  tętno śr. {Math.round(w.hrSum / w.hrCount)}, maks. {w.hrMax}
+                </Text>
+              )}
+            </View>
           </View>
         )}
       />
@@ -334,7 +345,11 @@ const colors = {
   button: '#2d3956',
   text: '#ffffff',
   muted: '#a9b4c8',
-  heart: '#ff7a85',
+  // Pastel color of each measurement, the same on the main screen and in the history.
+  distance: '#9ad0ff',
+  speed: '#a8ecc6',
+  kcal: '#ffc8a2',
+  heart: '#ffa3b1',
   auto: '#ffc53d',
   start: '#3ddc84',
   stop: '#ff5a5f',
@@ -373,7 +388,7 @@ const styles = StyleSheet.create({
   step: { flex: 1 },
   stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontFamily: fonts.medium },
   value: { flex: 1.3 },
-  valueText: { color: colors.text, fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
+  valueText: { color: colors.speed, fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
   action: { minHeight: 64, padding: 8 },
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
   main: { flex: 1, minHeight: 84 },
@@ -381,5 +396,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 28, fontFamily: fonts.extraBold },
   hint: { color: colors.muted, fontSize: 16, fontFamily: fonts.medium },
   item: { minHeight: 64, padding: 12, marginBottom: 10 },
+  results: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 14, rowGap: 2, marginTop: 4 },
+  result: { color: colors.text, fontSize: 16, fontFamily: fonts.medium },
   itemText: { color: colors.text, fontSize: 18, fontFamily: fonts.bold },
 });
