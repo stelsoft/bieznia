@@ -39,6 +39,7 @@ function Main() {
   const [history, setHistory] = useState<Workout[] | null>(null);
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
+  const mainAction = moving ? 'Pauza' : s.paused ? 'Wznów' : 'Start';
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
 
   return (
@@ -91,10 +92,10 @@ function Main() {
 
       <View style={styles.row}>
         <Tile
-          style={[styles.action, styles.main, { backgroundColor: colors.start }]} label="Start"
-          disabled={!connected || moving} onPress={store.start}
+          style={[styles.action, styles.main, { backgroundColor: moving ? colors.auto : colors.start }]}
+          label={mainAction} disabled={!connected} onPress={moving ? store.pause : store.start}
         >
-          <Text style={styles.mainText}>START</Text>
+          <Text style={styles.mainText}>{mainAction.toUpperCase()}</Text>
         </Tile>
         <Tile
           style={[styles.action, styles.main, { backgroundColor: colors.stop }]} label="Stop"
@@ -203,7 +204,7 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
       <Text style={styles.hint}>
         {role === 'treadmill'
           ? 'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.'
-          : 'Włącz w opasce udostępnianie tętna przez Bluetooth.'}
+          : 'Xiaomi: w opasce włącz Ustawienia > udostępnianie tętna (Share HR). Polar: załóż czujnik, a w zegarku włącz „Share HR” przed startem treningu.'}
       </Text>
       {saved && (
         <Tile style={styles.item} label={`Rozłącz ${saved.name}`} onPress={() => store.forget(role)}>

@@ -10,6 +10,7 @@ export const HEART_RATE_MEASUREMENT = '2a37';
 export const REQUEST_CONTROL = [0x00];
 export const START = [0x07];
 export const STOP = [0x08, 0x01];
+export const PAUSE = [0x08, 0x02];
 
 export function setSpeed(kmh: number) {
   const raw = Math.round(kmh * 100);

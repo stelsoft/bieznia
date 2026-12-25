@@ -20,6 +20,7 @@ type State = Settings & {
   wanted: number | null;
   hr: number | null;
   auto: boolean;
+  paused: boolean;
   workout: Workout | null;
   message: string | null;
 };
@@ -31,7 +32,7 @@ let state: State = {
   links: { treadmill: 'off', band: 'off' },
   found: [],
   range: ftms.DEFAULT_RANGE,
-  speed: 0, wanted: null, hr: null, auto: false, workout: null, message: null,
+  speed: 0, wanted: null, hr: null, auto: false, paused: false, workout: null, message: null,
 };
 
 const listeners = new Set<() => void>();
@@ -170,10 +171,11 @@ let wantedAt = 0;
 async function send(bytes: number[]) {
   const id = state.devices.treadmill?.id;
   if (!id) return;
+  const halts = bytes[0] === ftms.STOP[0];
   // Some modules never answer the control request, yet accept the commands after it.
   if (bytes !== ftms.REQUEST_CONTROL) {
     clearTimeout(ackTimer);
-    ackTimer = setTimeout(() => warn(bytes === ftms.STOP
+    ackTimer = setTimeout(() => warn(halts
       ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
       : 'Bieżnia nie potwierdziła polecenia.'), 3000);
   }
@@ -182,7 +184,7 @@ async function send(bytes: number[]) {
   } catch {
     if (bytes === ftms.REQUEST_CONTROL) return;
     clearTimeout(ackTimer);
-    warn(bytes === ftms.STOP
+    warn(halts
       ? 'Nie udało się wysłać zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
       : 'Nie udało się wysłać polecenia do bieżni.');
   }
@@ -194,6 +196,11 @@ function onCommandResponse([kind, command, result]: number[]) {
   if (result === 1) return;
   set({ wanted: null });
   if (result === 5) send(ftms.REQUEST_CONTROL);
+  if (command === ftms.PAUSE[0] && state.paused) {
+    set({ paused: false });
+    warn('Bieżnia odrzuciła pauzę. Użyj STOP.');
+    return;
+  }
   warn(command === ftms.STOP[0]
     ? 'Bieżnia odrzuciła zatrzymanie. Użyj pilota lub klucza bezpieczeństwa.'
     : `Bieżnia odrzuciła polecenie (kod ${result}). Spróbuj ponownie.`);
@@ -208,10 +215,13 @@ export const start = () => {
   send(ftms.START);
 };
 
-export function stop() {
+export const stop = () => halt(false);
+export const pause = () => halt(true);
+
+function halt(paused: boolean) {
   clearTimeout(speedTimer);
-  set({ auto: false, wanted: null });
-  send(ftms.STOP);
+  set({ auto: false, wanted: null, paused });
+  send(paused ? ftms.PAUSE : ftms.STOP);
 }
 
 /** One tap on a tile: the next half of km/h up or down. */
@@ -298,11 +308,15 @@ function onTreadmillData(bytes: number[]) {
   const reached = state.wanted !== null && (Math.abs(speed - state.wanted) < 0.05 || now - wantedAt > 10_000);
   set({ speed, wanted: reached ? null : state.wanted });
 
-  // A stop shorter than a minute or a dropout shorter than five is a break in the same workout.
-  if (state.workout && now - lastMovingAt > (speed > 0 ? 300_000 : 60_000)) finishWorkout();
+  // Breaks within one workout: a pause up to 30 minutes, a dropout up to 5, a stop up to 1.
+  const longestBreak = state.paused ? 1_800_000 : speed > 0 ? 300_000 : 60_000;
+  if (state.workout && now - lastMovingAt > longestBreak) finishWorkout();
   if (speed > 0) {
     lastMovingAt = now;
-    if (!wasMoving) autoAt = now;
+    if (!wasMoving) {
+      autoAt = now;
+      set({ paused: false });
+    }
   } else if (wasMoving) {
     set({ auto: false, wanted: null });
   }
@@ -327,7 +341,7 @@ function persistWorkout() {
 
 function finishWorkout() {
   persistWorkout();
-  set({ workout: null });
+  set({ workout: null, paused: false });
 }
 
 function onHeartRate(bytes: number[]) {
