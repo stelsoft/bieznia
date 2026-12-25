@@ -63,7 +63,6 @@ function Main() {
         <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} />
         <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} />
         <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
-        <Stat label="Prędkość, km/h" value={decimal(s.speed)} wide />
       </View>
 
       <View style={[styles.row, styles.favorites]}>
@@ -80,6 +79,11 @@ function Main() {
           );
         })}
       </View>
+      <Adjust
+        label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
+        note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
+        disabled={!connected || !moving} onChange={store.changeSpeed}
+      />
 
       <Tile
         style={[styles.action, s.auto && { backgroundColor: colors.auto }]}
@@ -149,18 +153,11 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
   );
 }
 
-function Stat({ label, value, color = colors.text, wide }: {
-  label: string;
-  value: string;
-  color?: string;
-  wide?: boolean;
-}) {
+function Stat({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
   // Two rows of large numbers, or one row on short screens such as iPhone SE.
   const tall = useWindowDimensions().height >= 800;
   return (
-    <View
-      style={[styles.tile, styles.stat, tall && styles.statTall, wide && styles.statWide]} accessible accessibilityLabel={`${label}: ${value}`}
-    >
+    <View style={[styles.tile, styles.stat, tall && styles.statTall]} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
       <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
     </View>
@@ -262,11 +259,6 @@ function Settings({ onClose }: { onClose: () => void }) {
         ListHeaderComponent={
           <View style={styles.settings}>
             <Adjust
-              label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
-              note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
-              disabled={s.links.treadmill !== 'on' || s.speed === 0} onChange={store.changeSpeed}
-            />
-            <Adjust
               label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
               onChange={store.changeTargetHr}
             />
@@ -332,7 +324,6 @@ const styles = StyleSheet.create({
   stats: { flexWrap: 'wrap' },
   stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
   statTall: { flexBasis: '40%' },
-  statWide: { flexBasis: '100%' },
   statValue: { fontSize: 28, fontFamily: fonts.bold },
   statValueTall: { fontSize: 54, lineHeight: 56 },
   favorites: { flex: 1, flexWrap: 'wrap', alignContent: 'stretch' },
