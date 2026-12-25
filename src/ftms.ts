@@ -7,6 +7,10 @@ export const CONTROL_POINT = '2ad9';
 export const HEART_RATE = '180d';
 export const HEART_RATE_MEASUREMENT = '2a37';
 
+/** Android reports values under the full form, 00002acd-0000-1000-8000-00805f9b34fb. */
+export const shortUuid = (uuid: string) =>
+  uuid.toLowerCase().replace(/^0000(.{4})-0000-1000-8000-00805f9b34fb$/, '$1');
+
 export const REQUEST_CONTROL = [0x00];
 export const START = [0x07];
 export const STOP = [0x08, 0x01];

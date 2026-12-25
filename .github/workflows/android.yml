@@ -1,0 +1,34 @@
+name: Android
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx expo prebuild -p android
+      # Signed with the public debug key of the Expo template: enough to install the APK by hand, not for Google Play.
+      # The Sentry token uploads source maps.
+      - env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        working-directory: android
+      - run: mv android/app/build/outputs/apk/release/app-release.apk bieznia-Release.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bieznia-Android
+          path: bieznia-Release.apk
+          retention-days: 14

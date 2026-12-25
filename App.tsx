@@ -1,9 +1,9 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
@@ -19,12 +19,17 @@ const clock = (seconds: number) => {
 
 const BLUETOOTH: Partial<Record<BleState, string>> = {
   [BleState.Off]: 'Bluetooth jest wyłączony. Włącz go w Ustawieniach.',
-  [BleState.Unauthorized]: 'Aplikacja nie ma zgody na Bluetooth. Nadaj ją w Ustawieniach > Bieżnia.',
+  [BleState.Unauthorized]: Platform.OS === 'android'
+    ? 'Aplikacja nie ma zgody na wyszukiwanie urządzeń. Nadaj ją w Ustawieniach > Aplikacje > Bieżnia > Uprawnienia.'
+    : 'Aplikacja nie ma zgody na Bluetooth. Nadaj ją w Ustawieniach > Bieżnia.',
   [BleState.Unsupported]: 'To urządzenie nie obsługuje Bluetooth LE.',
 };
 
 export default function App() {
   useKeepAwake();
+  useEffect(() => {
+    store.begin();
+  }, []);
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
@@ -217,9 +222,12 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
 }
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const { top, bottom } = useSafeAreaInsets();
+  // On Android the sheet covers the whole screen, also under the system bars.
+  const bars = Platform.OS === 'android' && { paddingTop: 20 + top, paddingBottom: 20 + bottom };
   return (
     <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={[styles.screen, styles.sheet]}>
+      <View style={[styles.screen, styles.sheet, bars]}>
         <Text style={styles.title} accessibilityRole="header">{title}</Text>
         <View style={styles.fill}>{children}</View>
         <Tile style={styles.action} label="Zamknij" onPress={onClose}>

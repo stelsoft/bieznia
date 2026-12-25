@@ -17,21 +17,63 @@
         "ITSAppUsesNonExemptEncryption": false
       }
     },
+    "android": {
+      "package": "pl.stelsoft.bieznia",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
+    },
     "plugins": [
       [
         "react-native-ble-manager",
         {
-          "bluetoothAlwaysPermission": "Aplikacja łączy się z bieżnią i opaską, aby odczytywać trening i sterować prędkością."
+          "bluetoothAlwaysPermission": "Aplikacja łączy się z bieżnią i opaską, aby odczytywać trening i sterować prędkością.",
+          "neverForLocation": true
         }
       ],
       [
         "expo-font",
         {
-          "fonts": [
-            "./node_modules/@expo-google-fonts/oxanium/500Medium/Oxanium_500Medium.ttf",
-            "./node_modules/@expo-google-fonts/oxanium/700Bold/Oxanium_700Bold.ttf",
-            "./node_modules/@expo-google-fonts/oxanium/800ExtraBold/Oxanium_800ExtraBold.ttf"
-          ]
+          "ios": {
+            "fonts": [
+              "./node_modules/@expo-google-fonts/oxanium/500Medium/Oxanium_500Medium.ttf",
+              "./node_modules/@expo-google-fonts/oxanium/700Bold/Oxanium_700Bold.ttf",
+              "./node_modules/@expo-google-fonts/oxanium/800ExtraBold/Oxanium_800ExtraBold.ttf"
+            ]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Oxanium-Medium",
+                "fontDefinitions": [
+                  {
+                    "path": "./node_modules/@expo-google-fonts/oxanium/500Medium/Oxanium_500Medium.ttf",
+                    "weight": 400
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Oxanium-Bold",
+                "fontDefinitions": [
+                  {
+                    "path": "./node_modules/@expo-google-fonts/oxanium/700Bold/Oxanium_700Bold.ttf",
+                    "weight": 400
+                  }
+                ]
+              },
+              {
+                "fontFamily": "Oxanium-ExtraBold",
+                "fontDefinitions": [
+                  {
+                    "path": "./node_modules/@expo-google-fonts/oxanium/800ExtraBold/Oxanium_800ExtraBold.ttf",
+                    "weight": 400
+                  }
+                ]
+              }
+            ]
+          }
         }
       ],
       [
@@ -43,7 +85,8 @@
       ]
     ],
     "platforms": [
-      "ios"
+      "ios",
+      "android"
     ]
   }
 }

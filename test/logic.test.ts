@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed } from '../src/ftms.ts';
+import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed, shortUuid } from '../src/ftms.ts';
 import { addToWorkout, AUTO_INTERVAL, clampSpeed, newWorkout, nextAutoSpeed, type HrSample } from '../src/training.ts';
 
 test('treadmill data: speed, distance, energy, time', () => {
@@ -23,6 +23,13 @@ test('heart rate: 8 and 16 bit, no contact, no reading', () => {
   assert.equal(parseHeartRate([0x06, 128]), 128);
   assert.equal(parseHeartRate([0x04, 128]), null);
   assert.equal(parseHeartRate([0x00, 0]), null);
+});
+
+test('characteristic names: iOS short form, Android full form, other services', () => {
+  assert.equal(shortUuid('2acd'), '2acd');
+  assert.equal(shortUuid('2ACD'), '2acd');
+  assert.equal(shortUuid('00002acd-0000-1000-8000-00805f9b34fb'), '2acd');
+  assert.equal(shortUuid('00002acd-1212-efde-1523-785feabcd123'), '00002acd-1212-efde-1523-785feabcd123');
 });
 
 test('speed command and range', () => {

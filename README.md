@@ -1,6 +1,6 @@
 # Bieżnia
 
-Aplikacja iOS (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS.
+Aplikacja na iOS i Androida (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS.
 
 | Ulubione prędkości | AUTO | Ustawienia |
 |---|---|---|
@@ -21,9 +21,9 @@ AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tę
 
 Opaska musi udostępniać tętno przez standardową usługę Bluetooth Heart Rate (`180D`).
 
-## Instalacja na iPhonie
-
 Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.
+
+## Instalacja na iPhonie
 
 | | Wersja dev (kod z Metro na komputerze) | Wersja samodzielna |
 |---|---|---|
@@ -34,6 +34,16 @@ Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.
 Workflow tworzy niepodpisany plik IPA (`gh run download`). Podpisz go i zainstaluj programem Sideloadly lub AltStore. Z darmowym Apple ID podpis wygasa po 7 dniach.
 
 Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelopera, uruchom na komputerze `npm install` i `npm start`, po czym w tej samej sieci Wi-Fi zeskanuj kod QR aparatem.
+
+## Instalacja na Androidzie
+
+Android 7 lub nowszy. `gh workflow run Android` tworzy plik APK (`gh run download`). Otwórz go w telefonie i zezwól na instalację z tego źródła. Przy pierwszym uruchomieniu zezwól na urządzenia w pobliżu, a na Androidzie 11 i starszym na lokalizację, bo system wymaga jej do wyszukiwania Bluetooth.
+
+APK jest podpisany publicznym kluczem testowym z szablonu Expo, więc nie nadaje się do Google Play. Instaluj tylko pliki z własnego repo.
+
+AUTO działa przy włączonym ekranie z otwartą aplikacją. W tle Android może ją zatrzymać, a taśma zachowa wtedy ostatnią prędkość.
+
+Z podłączonym telefonem i Android SDK: `npm run android`.
 
 ## Sentry
 

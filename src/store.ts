@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
-import { Vibration } from 'react-native';
+import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
@@ -417,7 +417,10 @@ BleManager.onDidUpdateState(({ state: bluetooth }) => {
 });
 
 BleManager.onDiscoverPeripheral((p) => {
-  if (p.name || p.advertising.localName) set({ found: [...state.found.filter((x) => x.id !== p.id), p] });
+  if (!p.name && !p.advertising.localName) return;
+  // Android repeats devices many times a second, so keep each one in its place on the list.
+  const known = state.found.some((x) => x.id === p.id);
+  set({ found: known ? state.found.map((x) => (x.id === p.id ? p : x)) : [...state.found, p] });
 });
 
 BleManager.onDisconnectPeripheral(({ peripheral }) => {
@@ -439,13 +442,45 @@ BleManager.onDidUpdateNotificationStateFor((e) => {
   }
 });
 
-BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic, value }) => {
+BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic: uuid, value }) => {
+  const characteristic = ftms.shortUuid(uuid);
   if (peripheral === state.devices.band?.id && characteristic === ftms.HEART_RATE_MEASUREMENT) onHeartRate(value);
   if (peripheral !== state.devices.treadmill?.id) return;
   if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(value);
   if (characteristic === ftms.CONTROL_POINT) onCommandResponse(value);
 });
 
-BleManager.start({ showAlert: true })
-  .then(() => BleManager.checkState())
-  .catch((e) => fail('Nie udało się uruchomić Bluetooth.', { cause: cause(e) }));
+// iOS asks by itself when Bluetooth starts. Before Android 12 scanning needs the location permission.
+const PERMISSIONS = Platform.OS !== 'android' ? []
+  : Platform.Version >= 31
+    ? [PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN, PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT]
+    : [PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION];
+
+async function startBluetooth() {
+  const granted = await Promise.all(PERMISSIONS.map((p) => PermissionsAndroid.check(p)));
+  if (granted.includes(false)) {
+    set({ bluetooth: BleState.Unauthorized });
+    return;
+  }
+  await BleManager.start({ showAlert: true });
+  await BleManager.checkState();
+}
+
+const bluetoothFailed = (e: unknown) => fail('Nie udało się uruchomić Bluetooth.', { cause: cause(e) });
+
+/** Call once the first screen is up: Android cannot show the permission dialog earlier. */
+export async function begin() {
+  try {
+    if (PERMISSIONS.length) await PermissionsAndroid.requestMultiple(PERMISSIONS);
+    await startBluetooth();
+  } catch (e) {
+    bluetoothFailed(e);
+  }
+}
+
+// Back from the system settings, where the permission may have been granted.
+AppState.addEventListener('change', (status) => {
+  if (PERMISSIONS.length && status === 'active' && state.bluetooth === BleState.Unauthorized) {
+    startBluetooth().catch(bluetoothFailed);
+  }
+});
