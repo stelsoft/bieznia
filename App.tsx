@@ -332,7 +332,7 @@ function Time({ duration, running, tall }: { duration: number; running: boolean;
   }, [duration, running]);
   const hour = useHour();
   return (
-    <Stat label="Czas" note={hour} tall={tall} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+    <Stat label="Czas" note={tall ? hour : undefined} tall={tall} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
   );
 }
 
