@@ -12,7 +12,15 @@ permissions:
   contents: read
 
 jobs:
+  # Phones get the same code first. A refused FTP connection fails the run, but not the build.
+  update:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/update.yml
+    secrets: inherit
+
   ipa:
+    needs: update
+    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 45
     env:

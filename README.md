@@ -49,7 +49,7 @@ Z podłączonym telefonem i Android SDK: `npm run android`.
 
 ## Aktualizacje bez instalowania
 
-`gh workflow run Update` wysyła kod JavaScript na `https://bieznia.stelsoft.pl/app`. Aplikacja pobiera go przy uruchomieniu i włącza przy następnym. Od razu wczytuje go Ustawienia > Aktualizacja.
+`gh workflow run Update` wysyła kod JavaScript na `https://bieznia.stelsoft.pl/app`. Aplikacja pobiera go przy uruchomieniu i włącza przy następnym. Od razu wczytuje go Ustawienia > Aktualizacja. Workflow iOS i Android uruchomione na `main` publikują go same, przed budowaniem.
 
 Aktualizacja trafia tylko do aplikacji z tą samą częścią natywną (`app.config.js`). Po zmianie paczek npm, `app.json` lub `plugins/` trzeba zainstalować nowy plik IPA lub APK.
 
