@@ -33,6 +33,13 @@
             "./node_modules/@expo-google-fonts/oxanium/800ExtraBold/Oxanium_800ExtraBold.ttf"
           ]
         }
+      ],
+      [
+        "@sentry/react-native",
+        {
+          "organization": "stelsoft",
+          "project": "bieznia"
+        }
       ]
     ],
     "platforms": [

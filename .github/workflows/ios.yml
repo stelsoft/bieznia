@@ -28,7 +28,10 @@ jobs:
       - run: npm test
       - run: npx expo prebuild -p ios
       # Unsigned: the IPA is signed with the owner's Apple ID during installation.
-      - run: >
+      # The Sentry token uploads source maps and debug symbols in Release builds.
+      - env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: >
           set -o pipefail;
           xcodebuild -workspace ios/Bieznia.xcworkspace -scheme Bieznia -configuration "$CONFIGURATION"
           -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build

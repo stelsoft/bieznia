@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
@@ -57,17 +58,28 @@ function setSettings(patch: Partial<Settings>) {
   const { devices, targetHr, limit } = state;
   try {
     saveSettings({ devices, targetHr, limit });
-  } catch {
-    set({ message: 'Nie udało się zapisać ustawień.' });
+  } catch (e) {
+    fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
 }
 
-const setLink = (role: Role, link: Link) => set({ links: { ...state.links, [role]: link } });
+function setLink(role: Role, link: Link) {
+  if (state.links[role] !== link) Sentry.logger.info(`${role}: ${link}`);
+  set({ links: { ...state.links, [role]: link } });
+}
 
 function warn(message: string) {
   Vibration.vibrate();
   set({ message });
 }
+
+/** A fault rather than normal use: shown on screen and reported. Never pass heart rate here. */
+function fail(message: string, extra?: Record<string, unknown>, title = message) {
+  warn(message);
+  Sentry.captureMessage(title, { level: 'error', extra });
+}
+
+const cause = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'string' ? e : JSON.stringify(e));
 
 export const dismissMessage = () => set({ message: null });
 
@@ -78,6 +90,8 @@ const REQUIRED: Record<Role, string> = {
   band: ftms.HEART_RATE_MEASUREMENT,
 };
 export const SERVICES: Record<Role, string> = { treadmill: ftms.FTMS, band: ftms.HEART_RATE };
+
+const NAMES: Record<Role, string> = { treadmill: 'bieżnia', band: 'opaska' };
 
 // Each new attempt makes the callbacks of older ones for the same role stale.
 const attempts: Record<Role, number> = { treadmill: 0, band: 0 };
@@ -91,35 +105,48 @@ async function connect(role: Role) {
   try {
     // iOS keeps this pending until the device is in range.
     await BleManager.connect(device.id);
-    // No service filter: with one, the library never answers when the service is missing.
-    const info = await BleManager.retrieveServices(device.id);
-    if (stale()) return;
-    if (!info.characteristics?.some((c) => c.characteristic === REQUIRED[role])) {
-      forget(role);
-      const services = info.services?.map((s) => s.uuid).join(', ') || 'brak';
-      warn(role === 'treadmill'
-        ? `${device.name} nie obsługuje standardu FTMS. Usługi: ${services}`
-        : `${device.name} nie udostępnia tętna. Włącz w opasce udostępnianie tętna. Usługi: ${services}`);
-      return;
-    }
-    if (role === 'band') {
-      await BleManager.startNotification(device.id, ftms.HEART_RATE, ftms.HEART_RATE_MEASUREMENT);
-    } else {
-      const range = await BleManager.read(device.id, ftms.FTMS, ftms.SPEED_RANGE)
-        .then(ftms.parseSpeedRange, () => ftms.DEFAULT_RANGE);
-      if (stale()) return;
-      set({ range });
-      await BleManager.startNotification(device.id, ftms.FTMS, ftms.TREADMILL_DATA);
-      await BleManager.startNotification(device.id, ftms.FTMS, ftms.CONTROL_POINT);
-    }
-    if (stale()) return;
-    setLink(role, 'on');
-    if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
-  } catch {
+    await Sentry.startSpan(
+      { name: `Przygotowanie: ${NAMES[role]}`, op: 'ble.setup', forceTransaction: true },
+      () => setUp(role, device, stale),
+    );
+  } catch (e) {
+    Sentry.logger.warn(`${role}: connection failed`, { cause: cause(e) });
     setTimeout(() => {
       if (!stale()) connect(role);
     }, 3000);
   }
+}
+
+async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
+  // No service filter: with one, the library never answers when the service is missing.
+  const info = await BleManager.retrieveServices(device.id);
+  if (stale()) return;
+  if (!info.characteristics?.some((c) => c.characteristic === REQUIRED[role])) {
+    forget(role);
+    const services = info.services?.map((s) => s.uuid).join(', ') || 'brak';
+    if (role === 'treadmill') {
+      fail(`${device.name} nie obsługuje standardu FTMS. Usługi: ${services}`,
+        { services, model: device.name }, 'Bieżnia bez FTMS');
+    } else {
+      fail(`${device.name} nie udostępnia tętna. Włącz w opasce udostępnianie tętna. Usługi: ${services}`,
+        { services }, 'Opaska bez tętna');
+    }
+    return;
+  }
+  if (role === 'band') {
+    await BleManager.startNotification(device.id, ftms.HEART_RATE, ftms.HEART_RATE_MEASUREMENT);
+  } else {
+    const range = await BleManager.read(device.id, ftms.FTMS, ftms.SPEED_RANGE)
+      .then(ftms.parseSpeedRange, () => ftms.DEFAULT_RANGE);
+    if (stale()) return;
+    set({ range });
+    Sentry.logger.info('treadmill: set up', { model: device.name, ...range });
+    await BleManager.startNotification(device.id, ftms.FTMS, ftms.TREADMILL_DATA);
+    await BleManager.startNotification(device.id, ftms.FTMS, ftms.CONTROL_POINT);
+  }
+  if (stale()) return;
+  setLink(role, 'on');
+  if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
 }
 
 export function choose(role: Role, { id, name }: SavedDevice) {
@@ -154,7 +181,7 @@ function linkLost(role: Role) {
 
 export function scan() {
   set({ found: [] });
-  BleManager.scan({}).catch(() => warn('Nie udało się rozpocząć wyszukiwania.'));
+  BleManager.scan({}).catch((e) => fail('Nie udało się rozpocząć wyszukiwania.', { cause: cause(e) }));
 }
 
 export const stopScan = () => {
@@ -166,43 +193,48 @@ export const stopScan = () => {
 let ackTimer: ReturnType<typeof setTimeout> | undefined;
 let speedTimer: ReturnType<typeof setTimeout> | undefined;
 let wantedAt = 0;
+let sentAt = 0;
 
 async function send(bytes: number[]) {
   const id = state.devices.treadmill?.id;
   if (!id) return;
   const halts = bytes[0] === ftms.STOP[0];
+  sentAt = Date.now();
+  Sentry.logger.info('treadmill: command', { bytes: bytes.join(' ') });
   // Some modules never answer the control request, yet accept the commands after it.
   if (bytes !== ftms.REQUEST_CONTROL) {
     clearTimeout(ackTimer);
-    ackTimer = setTimeout(() => warn(halts
+    ackTimer = setTimeout(() => fail(halts
       ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
-      : 'Bieżnia nie potwierdziła polecenia.'), 3000);
+      : 'Bieżnia nie potwierdziła polecenia.', { bytes }), 3000);
   }
   try {
     await BleManager.write(id, ftms.FTMS, ftms.CONTROL_POINT, bytes);
-  } catch {
+  } catch (e) {
     if (bytes === ftms.REQUEST_CONTROL) return;
     clearTimeout(ackTimer);
-    warn(halts
+    fail(halts
       ? 'Nie udało się wysłać zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
-      : 'Nie udało się wysłać polecenia do bieżni.');
+      : 'Nie udało się wysłać polecenia do bieżni.', { bytes, cause: cause(e) });
   }
 }
 
 function onCommandResponse([kind, command, result]: number[]) {
-  if (kind !== 0x80 || command === ftms.REQUEST_CONTROL[0]) return;
+  if (kind !== 0x80) return;
+  Sentry.logger.info('treadmill: response', { command, result, duration_ms: Date.now() - sentAt });
+  if (command === ftms.REQUEST_CONTROL[0]) return;
   clearTimeout(ackTimer);
   if (result === 1) return;
   set({ wanted: null });
   if (result === 5) send(ftms.REQUEST_CONTROL);
   if (command === ftms.PAUSE[0] && state.paused) {
     set({ paused: false });
-    warn('Bieżnia odrzuciła pauzę. Użyj STOP.');
+    fail('Bieżnia odrzuciła pauzę. Użyj STOP.', { result });
     return;
   }
-  warn(command === ftms.STOP[0]
+  fail(command === ftms.STOP[0]
     ? 'Bieżnia odrzuciła zatrzymanie. Użyj pilota lub klucza bezpieczeństwa.'
-    : `Bieżnia odrzuciła polecenie (kod ${result}). Spróbuj ponownie.`);
+    : `Bieżnia odrzuciła polecenie (kod ${result}). Spróbuj ponownie.`, { command, result });
 }
 
 function want(speed: number) {
@@ -261,6 +293,7 @@ export function toggleAuto() {
 }
 
 function stopAuto(reason: string) {
+  Sentry.logger.info('auto: off', { reason });
   set({ auto: false });
   warn(reason);
 }
@@ -270,6 +303,7 @@ function runAuto(now: number) {
   if (now - lastHrAt > 30_000) {
     // No banner: the band and AUTO tiles already show it.
     Vibration.vibrate();
+    Sentry.logger.info('auto: off', { reason: 'no heart rate' });
     set({ auto: false });
     return;
   }
@@ -335,8 +369,8 @@ function persistWorkout() {
   savedAt = Date.now();
   try {
     saveWorkout(state.workout);
-  } catch {
-    warn('Nie udało się zapisać treningu.');
+  } catch (e) {
+    fail('Nie udało się zapisać treningu.', { cause: cause(e) });
   }
 }
 
@@ -385,7 +419,11 @@ BleManager.onDisconnectPeripheral(({ peripheral }) => {
 
 BleManager.onDidUpdateNotificationStateFor((e) => {
   // The library resolves startNotification() even when iOS refuses it.
-  if (!e.isNotifying && e.code) warn('Urządzenie odmówiło przesyłania danych. Połącz je ponownie.');
+  if (!e.isNotifying && e.code) {
+    fail('Urządzenie odmówiło przesyłania danych. Połącz je ponownie.', {
+      characteristic: e.characteristic, domain: e.domain, code: e.code,
+    });
+  }
 });
 
 BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic, value }) => {
@@ -397,4 +435,4 @@ BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic, valu
 
 BleManager.start({ showAlert: true })
   .then(() => BleManager.checkState())
-  .catch(() => warn('Nie udało się uruchomić Bluetooth.'));
+  .catch((e) => fail('Nie udało się uruchomić Bluetooth.', { cause: cause(e) }));

@@ -30,6 +30,12 @@ Workflow tworzy niepodpisany plik IPA (`gh run download`). Podpisz go i zainstal
 
 Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelopera, uruchom na komputerze `npm install` i `npm start`, po czym w tej samej sieci Wi-Fi zeskanuj kod QR aparatem.
 
+## Sentry
+
+Błędy, logi i pomiary trafiają do projektu `stelsoft/bieznia`. Tętno i dotknięcia ekranu nie są wysyłane.
+
+Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`: w GitHub Actions jest sekretem repo, lokalnie wpisz ją do `.env.local`. Bez tokena ustaw `SENTRY_DISABLE_AUTO_UPLOAD=true`.
+
 ## Testy
 
 `npm test` i `npm run typecheck`
@@ -39,5 +45,6 @@ Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelop
 - `src/ftms.ts`: pakiety Bluetooth
 - `src/training.ts`: regulator prędkości i liczenie treningu
 - `src/store.ts`: połączenia, polecenia, stan
+- `src/sentry.ts`: konfiguracja Sentry
 - `src/storage.ts`: ustawienia i treningi na dysku
 - `App.tsx`: interfejs
