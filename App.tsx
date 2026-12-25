@@ -84,7 +84,8 @@ function Main() {
         return false;
       }}
     >
-      <View style={[styles.part, landscape && styles.side]}>
+      {/* New keys after a rotation: the native layout engine keeps stale sizes in views it has already measured. */}
+      <View key={`data-${landscape}`} style={[styles.part, landscape && styles.side]}>
         <View style={styles.row}>
           <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
           <Device role="band" label="Opaska" onPress={setPicking} />
@@ -107,7 +108,7 @@ function Main() {
         </View>
       </View>
 
-      <View style={[styles.part, styles.side]}>
+      <View key={`controls-${landscape}`} style={[styles.part, styles.side]}>
         <View style={[styles.row, styles.favorites]}>
           {s.favorites.map((kmh, i) => {
             const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
@@ -333,6 +334,7 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const { top, bottom, left, right } = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const sides = { paddingLeft: 20 + left, paddingRight: 20 + right };
   // On Android the sheet covers the whole screen, also under the system bars.
   const bars = Platform.OS === 'android' && { paddingTop: 20 + top, paddingBottom: 20 + bottom };
@@ -343,7 +345,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
     >
       <View style={[styles.screen, styles.sheet, sides, bars]}>
         <Text style={styles.title} accessibilityRole="header">{title}</Text>
-        <View style={styles.fill}>{children}</View>
+        <View key={String(width > height)} style={styles.fill}>{children}</View>
         <Tile style={styles.action} label="Zamknij" onPress={onClose}>
           <Text style={styles.actionText}>Zamknij</Text>
         </Tile>
