@@ -1,0 +1,300 @@
+import { useKeepAwake } from 'expo-keep-awake';
+import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
+import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BleState } from 'react-native-ble-manager';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { loadWorkouts } from './src/storage';
+import * as store from './src/store';
+import { useStore, type Role } from './src/store';
+import type { Workout } from './src/training';
+
+const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
+const clock = (seconds: number) => {
+  const s = Math.floor(seconds);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const minutes = `${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${minutes}` : minutes;
+};
+
+const BLUETOOTH: Partial<Record<BleState, string>> = {
+  [BleState.Off]: 'Bluetooth jest wyłączony. Włącz go w Ustawieniach.',
+  [BleState.Unauthorized]: 'Aplikacja nie ma zgody na Bluetooth. Nadaj ją w Ustawieniach > Bieżnia.',
+  [BleState.Unsupported]: 'To urządzenie nie obsługuje Bluetooth LE.',
+};
+
+export default function App() {
+  useKeepAwake();
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <Main />
+    </SafeAreaProvider>
+  );
+}
+
+function Main() {
+  const s = useStore();
+  const [picking, setPicking] = useState<Role | null>(null);
+  const [history, setHistory] = useState<Workout[] | null>(null);
+  const connected = s.links.treadmill === 'on';
+  const moving = s.speed > 0;
+  const message = BLUETOOTH[s.bluetooth] ?? s.message;
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <View style={styles.row}>
+        <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
+        <Device role="band" label="Opaska" onPress={setPicking} />
+        <Tile style={styles.chip} label="Historia treningów" onPress={() => setHistory(loadWorkouts())}>
+          <Text style={styles.chipText}>Historia</Text>
+        </Tile>
+      </View>
+
+      {message && (
+        <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
+          <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
+        </Tile>
+      )}
+
+      <View style={styles.row}>
+        <Stat label="Czas" value={clock(s.workout?.duration ?? 0)} />
+        <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} />
+        <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} />
+        <Stat label="Tętno" value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
+      </View>
+
+      <Adjust
+        label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
+        note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)}`}
+        disabled={!connected || !moving} onChange={store.changeSpeed}
+      />
+      <Adjust
+        label="Tętno docelowe" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
+        onChange={store.changeTargetHr}
+      />
+      <Adjust
+        label="Limit AUTO" unit="km/h" value={decimal(s.limit)} color={colors.auto}
+        onChange={store.changeLimit}
+      />
+
+      <Tile
+        style={[styles.action, s.auto && { backgroundColor: colors.auto }]}
+        label="Prędkość automatyczna z tętna" selected={s.auto}
+        disabled={!s.auto && (!connected || s.hr === null)} onPress={store.toggleAuto}
+      >
+        <Text style={[styles.actionText, s.auto && { color: colors.background }]}>
+          {s.auto ? `AUTO: utrzymuję ${s.targetHr}` : 'AUTO wyłączone'}
+        </Text>
+        {!s.auto && s.hr === null && <Text style={styles.label}>Wymaga tętna z opaski</Text>}
+      </Tile>
+
+      <View style={styles.row}>
+        <Tile
+          style={[styles.action, styles.main, { backgroundColor: colors.start }]} label="Start"
+          disabled={!connected || moving} onPress={store.start}
+        >
+          <Text style={styles.mainText}>START</Text>
+        </Tile>
+        <Tile
+          style={[styles.action, styles.main, { backgroundColor: colors.stop }]} label="Stop"
+          disabled={!connected} onPress={store.stop}
+        >
+          <Text style={styles.mainText}>STOP</Text>
+        </Tile>
+      </View>
+
+      {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
+      {history && <History workouts={history} onClose={() => setHistory(null)} />}
+    </SafeAreaView>
+  );
+}
+
+function Tile({ label, selected, disabled, style, onPress, children }: {
+  label: string;
+  selected?: boolean;
+  disabled?: boolean;
+  style?: React.ComponentProps<typeof View>['style'];
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled }}
+      disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [styles.tile, style, pressed && styles.pressed, disabled && styles.disabled]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+function Device({ role, label, onPress }: { role: Role; label: string; onPress: (role: Role) => void }) {
+  const link = useStore().links[role];
+  const status = { off: 'połącz', connecting: 'łączę…', on: 'połączono' }[link];
+  return (
+    <Tile style={styles.chip} label={`${label}: ${status}`} onPress={() => onPress(role)}>
+      <Text style={styles.chipText}>{label}</Text>
+      <Text style={[styles.label, link === 'on' && { color: colors.start }]}>{status}</Text>
+    </Tile>
+  );
+}
+
+function Stat({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+  return (
+    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
+      <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+      <Text style={[styles.statValue, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    </View>
+  );
+}
+
+function Adjust({ label, unit, value, note, color = colors.text, disabled, onChange }: {
+  label: string;
+  unit: string;
+  value: string;
+  note?: string;
+  color?: string;
+  disabled?: boolean;
+  onChange: (direction: 1 | -1) => void;
+}) {
+  return (
+    <View style={[styles.row, styles.adjust]}>
+      <Tile style={styles.step} label={`${label}: mniej`} disabled={disabled} onPress={() => onChange(-1)}>
+        <Text style={styles.stepText}>−</Text>
+      </Tile>
+      <View style={[styles.tile, styles.value]} accessible accessibilityLabel={`${label}: ${value} ${unit}`}>
+        <Text style={styles.label}>{label}</Text>
+        <Text style={[styles.valueText, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        <Text style={styles.label}>{note ?? unit}</Text>
+      </View>
+      <Tile style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
+        <Text style={styles.stepText}>+</Text>
+      </Tile>
+    </View>
+  );
+}
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <View style={[styles.screen, styles.sheet]}>
+        <Text style={styles.title} accessibilityRole="header">{title}</Text>
+        <View style={styles.fill}>{children}</View>
+        <Tile style={styles.action} label="Zamknij" onPress={onClose}>
+          <Text style={styles.actionText}>Zamknij</Text>
+        </Tile>
+      </View>
+    </Modal>
+  );
+}
+
+function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
+  const { found, devices, bluetooth } = useStore();
+  const saved = devices[role];
+  const matches = (p: (typeof found)[number]) => !!p.advertising.serviceUUIDs?.includes(store.SERVICES[role]);
+  const sorted = [...found].sort((a, b) => Number(matches(b)) - Number(matches(a)));
+  const close = () => {
+    store.stopScan();
+    onClose();
+  };
+  return (
+    <Sheet title={role === 'treadmill' ? 'Wybierz bieżnię' : 'Wybierz opaskę'} onClose={close}>
+      <Text style={styles.hint}>
+        {role === 'treadmill'
+          ? 'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.'
+          : 'Włącz w opasce udostępnianie tętna przez Bluetooth.'}
+      </Text>
+      {saved && (
+        <Tile style={styles.item} label={`Rozłącz ${saved.name}`} onPress={() => store.forget(role)}>
+          <Text style={styles.itemText}>{saved.name}</Text>
+          <Text style={[styles.label, { color: colors.heart }]}>Rozłącz i zapomnij</Text>
+        </Tile>
+      )}
+      <Tile style={styles.item} label="Szukaj urządzeń" disabled={bluetooth !== BleState.On} onPress={store.scan}>
+        <Text style={styles.itemText}>Szukaj urządzeń</Text>
+      </Tile>
+      <FlatList
+        data={sorted} keyExtractor={(p) => p.id}
+        renderItem={({ item }) => {
+          const name = item.name ?? item.advertising.localName ?? item.id;
+          return (
+            <Tile
+              style={styles.item} label={name}
+              onPress={() => {
+                store.choose(role, { id: item.id, name });
+                close();
+              }}
+            >
+              <Text style={styles.itemText}>{name}</Text>
+              {matches(item) && <Text style={[styles.label, { color: colors.start }]}>Pasuje</Text>}
+            </Tile>
+          );
+        }}
+      />
+    </Sheet>
+  );
+}
+
+function History({ workouts, onClose }: { workouts: Workout[]; onClose: () => void }) {
+  return (
+    <Sheet title="Historia treningów" onClose={onClose}>
+      <FlatList
+        data={workouts} keyExtractor={(w) => String(w.startedAt)}
+        ListEmptyComponent={<Text style={styles.hint}>Tu pojawią się treningi zapisane z bieżni.</Text>}
+        renderItem={({ item: w }) => (
+          <View style={[styles.tile, styles.item]}>
+            <Text style={styles.itemText}>
+              {new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
+            </Text>
+            <Text style={styles.hint}>
+              {`${clock(w.duration)} · ${decimal(w.distance / 1000, 2)} km · ${w.kcal} kcal`}
+              {w.hrCount > 0 && ` · tętno śr. ${Math.round(w.hrSum / w.hrCount)}, maks. ${w.hrMax}`}
+            </Text>
+          </View>
+        )}
+      />
+    </Sheet>
+  );
+}
+
+const colors = {
+  background: '#0b0f1a',
+  tile: '#1a2233',
+  text: '#ffffff',
+  muted: '#a9b4c8',
+  heart: '#ff7a85',
+  auto: '#ffc53d',
+  start: '#3ddc84',
+  stop: '#ff5a5f',
+};
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background, padding: 10, gap: 10 },
+  sheet: { padding: 20 },
+  fill: { flex: 1, gap: 10 },
+  row: { flexDirection: 'row', gap: 10 },
+  tile: { backgroundColor: colors.tile, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  pressed: { opacity: 0.6 },
+  disabled: { opacity: 0.35 },
+  chip: { flex: 1, minHeight: 52, padding: 6 },
+  chipText: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  label: { color: colors.muted, fontSize: 14 },
+  message: { backgroundColor: colors.auto, padding: 12 },
+  messageText: { color: colors.background, fontSize: 16, fontWeight: '600' },
+  stat: { flex: 1, paddingVertical: 8, paddingHorizontal: 4 },
+  statValue: { fontSize: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  adjust: { flex: 1 },
+  step: { flex: 1 },
+  stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontWeight: '500' },
+  value: { flex: 1.3 },
+  valueText: { fontSize: 48, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  action: { minHeight: 64, padding: 8 },
+  actionText: { color: colors.text, fontSize: 20, fontWeight: '700' },
+  main: { flex: 1, minHeight: 84 },
+  mainText: { color: colors.background, fontSize: 28, fontWeight: '900' },
+  title: { color: colors.text, fontSize: 28, fontWeight: '800' },
+  hint: { color: colors.muted, fontSize: 16 },
+  item: { minHeight: 64, padding: 12, marginBottom: 10 },
+  itemText: { color: colors.text, fontSize: 18, fontWeight: '600' },
+});

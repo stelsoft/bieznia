@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Bieżnia",
+    "slug": "bieznia",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "pl.stelsoft.bieznia",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "bluetooth-central"
+        ],
+        "CFBundleDevelopmentRegion": "pl",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      [
+        "react-native-ble-manager",
+        {
+          "bluetoothAlwaysPermission": "Aplikacja łączy się z bieżnią i opaską, aby odczytywać trening i sterować prędkością."
+        }
+      ]
+    ],
+    "platforms": [
+      "ios"
+    ]
+  }
+}

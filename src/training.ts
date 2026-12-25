@@ -1,0 +1,69 @@
+import type { SpeedRange, TreadmillData } from './ftms';
+
+export type HrSample = { at: number; bpm: number };
+
+export const AUTO_INTERVAL = 15_000;
+
+const mean = (samples: HrSample[]) => samples.reduce((sum, s) => sum + s.bpm, 0) / samples.length;
+
+export function clampSpeed(kmh: number, { min, max, step }: SpeedRange) {
+  const stepped = Math.round((Math.round(kmh / step) * step) * 100) / 100;
+  return Math.min(max, Math.max(min, stepped));
+}
+
+/** Next belt speed for the target heart rate. Call it every AUTO_INTERVAL. */
+export function nextAutoSpeed(p: {
+  speed: number;
+  samples: HrSample[];
+  now: number;
+  target: number;
+  limit: number;
+}) {
+  const age = (s: HrSample) => p.now - s.at;
+  const recent = p.samples.filter((s) => age(s) <= 5_000);
+  if (!recent.length) return p.speed;
+  const earlier = p.samples.filter((s) => age(s) >= 15_000 && age(s) <= 25_000);
+  const hr = mean(recent);
+  // Heart rate follows speed with a delay, so steer by where it is heading.
+  const error = p.target - (hr + (earlier.length ? hr - mean(earlier) : 0));
+
+  let delta = Math.abs(error) <= 3 ? 0 : Math.min(0.3, Math.max(-0.6, error * 0.03));
+  if (hr >= p.target + 15) delta = -1;
+  // Never brake by more than 1 km/h at once, even when the limit has just been lowered.
+  return Math.max(Math.min(p.speed + delta, p.limit), p.speed - 1);
+}
+
+export type Workout = {
+  startedAt: number;
+  duration: number; // s
+  distance: number; // m
+  kcal: number;
+  hrSum: number;
+  hrCount: number;
+  hrMax: number;
+};
+
+export const newWorkout = (startedAt: number): Workout => ({
+  startedAt, duration: 0, distance: 0, kcal: 0, hrSum: 0, hrCount: 0, hrMax: 0,
+});
+
+// The treadmill resets its counters on every start, so a drop means counting from zero again.
+const gained = (before: number | undefined, now: number) =>
+  before === undefined || now < before ? now : now - before;
+
+export function addToWorkout(
+  w: Workout, before: TreadmillData, now: TreadmillData, bpm: number | null, seconds: number,
+): Workout {
+  const moving = (now.speed ?? 0) > 0;
+  return {
+    ...w,
+    duration: w.duration + (now.elapsed !== undefined ? gained(before.elapsed, now.elapsed) : moving ? seconds : 0),
+    distance: w.distance + (now.distance !== undefined
+      ? gained(before.distance, now.distance)
+      : ((now.speed ?? 0) / 3.6) * seconds),
+    kcal: w.kcal + (now.kcal !== undefined ? gained(before.kcal, now.kcal) : 0),
+    hrSum: w.hrSum + (bpm ?? 0),
+    hrCount: w.hrCount + (bpm ? 1 : 0),
+    hrMax: Math.max(w.hrMax, bpm ?? 0),
+  };
+}

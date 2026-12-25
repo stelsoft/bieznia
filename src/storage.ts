@@ -1,0 +1,39 @@
+import { Directory, File, Paths } from 'expo-file-system';
+import type { Workout } from './training';
+
+export type SavedDevice = { id: string; name: string };
+export type Settings = {
+  devices: { treadmill?: SavedDevice; band?: SavedDevice };
+  targetHr: number;
+  limit: number;
+};
+
+const settingsFile = new File(Paths.document, 'settings.json');
+// One file per workout, so an interrupted write can damage only that workout.
+const workoutsDir = new Directory(Paths.document, 'workouts');
+
+function readJson<T>(file: File): T | null {
+  try {
+    return JSON.parse(file.textSync());
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(file: File, value: unknown) {
+  if (!file.exists) file.create({ intermediates: true });
+  file.writeSync(JSON.stringify(value));
+}
+
+export const loadSettings = () => (settingsFile.exists ? readJson<Settings>(settingsFile) : null);
+export const saveSettings = (settings: Settings) => writeJson(settingsFile, settings);
+
+export const saveWorkout = (w: Workout) => writeJson(new File(workoutsDir, `${w.startedAt}.json`), w);
+
+export function loadWorkouts(): Workout[] {
+  if (!workoutsDir.exists) return [];
+  return workoutsDir.list()
+    .map((entry) => (entry instanceof File ? readJson<Workout>(entry) : null))
+    .filter((w) => w !== null)
+    .sort((a, b) => b.startedAt - a.startedAt);
+}

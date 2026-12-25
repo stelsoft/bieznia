@@ -1,0 +1,385 @@
+import { useSyncExternalStore } from 'react';
+import { Vibration } from 'react-native';
+import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
+import * as ftms from './ftms';
+import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
+import {
+  addToWorkout, AUTO_INTERVAL, clampSpeed, newWorkout, nextAutoSpeed, type HrSample, type Workout,
+} from './training';
+
+export type Role = 'treadmill' | 'band';
+type Link = 'off' | 'connecting' | 'on';
+
+type State = Settings & {
+  bluetooth: BleState;
+  links: Record<Role, Link>;
+  found: Peripheral[];
+  range: ftms.SpeedRange;
+  speed: number;
+  /** Speed sent to the treadmill that the belt has not reached yet. */
+  wanted: number | null;
+  hr: number | null;
+  auto: boolean;
+  workout: Workout | null;
+  message: string | null;
+};
+
+let state: State = {
+  devices: {}, targetHr: 130, limit: 8,
+  ...loadSettings(),
+  bluetooth: BleState.Unknown,
+  links: { treadmill: 'off', band: 'off' },
+  found: [],
+  range: ftms.DEFAULT_RANGE,
+  speed: 0, wanted: null, hr: null, auto: false, workout: null, message: null,
+};
+
+const listeners = new Set<() => void>();
+
+function set(patch: Partial<State>) {
+  state = { ...state, ...patch };
+  listeners.forEach((notify) => notify());
+}
+
+export function useStore() {
+  return useSyncExternalStore(
+    (notify) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    () => state,
+  );
+}
+
+function setSettings(patch: Partial<Settings>) {
+  set(patch);
+  const { devices, targetHr, limit } = state;
+  try {
+    saveSettings({ devices, targetHr, limit });
+  } catch {
+    set({ message: 'Nie udało się zapisać ustawień.' });
+  }
+}
+
+const setLink = (role: Role, link: Link) => set({ links: { ...state.links, [role]: link } });
+
+function warn(message: string) {
+  Vibration.vibrate();
+  set({ message });
+}
+
+export const dismissMessage = () => set({ message: null });
+
+// ---- Connections ----
+
+const NAMES: Record<Role, string> = { treadmill: 'bieżnia', band: 'opaska' };
+const REQUIRED: Record<Role, string> = {
+  treadmill: ftms.TREADMILL_DATA,
+  band: ftms.HEART_RATE_MEASUREMENT,
+};
+export const SERVICES: Record<Role, string> = { treadmill: ftms.FTMS, band: ftms.HEART_RATE };
+
+// Each new attempt makes the callbacks of older ones for the same role stale.
+const attempts: Record<Role, number> = { treadmill: 0, band: 0 };
+
+async function connect(role: Role) {
+  const device = state.devices[role];
+  if (!device || state.bluetooth !== BleState.On) return;
+  const attempt = ++attempts[role];
+  const stale = () => attempt !== attempts[role];
+  setLink(role, 'connecting');
+  try {
+    // iOS keeps this pending until the device is in range.
+    await BleManager.connect(device.id);
+    // No service filter: with one, the library never answers when the service is missing.
+    const info = await BleManager.retrieveServices(device.id);
+    if (stale()) return;
+    if (!info.characteristics?.some((c) => c.characteristic === REQUIRED[role])) {
+      forget(role);
+      const services = info.services?.map((s) => s.uuid).join(', ') || 'brak';
+      warn(role === 'treadmill'
+        ? `${device.name} nie obsługuje standardu FTMS. Usługi: ${services}`
+        : `${device.name} nie udostępnia tętna. Włącz w opasce udostępnianie tętna. Usługi: ${services}`);
+      return;
+    }
+    if (role === 'band') {
+      await BleManager.startNotification(device.id, ftms.HEART_RATE, ftms.HEART_RATE_MEASUREMENT);
+    } else {
+      const range = await BleManager.read(device.id, ftms.FTMS, ftms.SPEED_RANGE)
+        .then(ftms.parseSpeedRange, () => ftms.DEFAULT_RANGE);
+      if (stale()) return;
+      set({ range });
+      await BleManager.startNotification(device.id, ftms.FTMS, ftms.TREADMILL_DATA);
+      await BleManager.startNotification(device.id, ftms.FTMS, ftms.CONTROL_POINT);
+    }
+    if (stale()) return;
+    setLink(role, 'on');
+    if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
+  } catch {
+    setTimeout(() => {
+      if (!stale()) connect(role);
+    }, 3000);
+  }
+}
+
+export function choose(role: Role, { id, name }: SavedDevice) {
+  if (state.devices[role]?.id !== id) forget(role);
+  setSettings({ devices: { ...state.devices, [role]: { id, name } } });
+  connect(role);
+}
+
+export function forget(role: Role) {
+  const device = state.devices[role];
+  if (!device) return;
+  attempts[role]++;
+  setSettings({ devices: { ...state.devices, [role]: undefined } });
+  linkLost(role);
+  BleManager.disconnect(device.id).catch(() => {});
+}
+
+function linkLost(role: Role) {
+  setLink(role, 'off');
+  if (role === 'band') {
+    set({ hr: null });
+    return;
+  }
+  clearTimeout(speedTimer);
+  clearTimeout(ackTimer);
+  lastPacketAt = 0;
+  // The workout stays open: after a short dropout the treadmill counters fill the gap.
+  persistWorkout();
+  if (state.auto) stopAuto('Utracono połączenie z bieżnią. Prędkość automatyczna wyłączona.');
+  set({ speed: 0, wanted: null });
+}
+
+export function scan() {
+  set({ found: [] });
+  BleManager.scan({}).catch(() => warn('Nie udało się rozpocząć wyszukiwania.'));
+}
+
+export const stopScan = () => {
+  BleManager.stopScan().catch(() => {});
+};
+
+// ---- Commands ----
+
+let ackTimer: ReturnType<typeof setTimeout> | undefined;
+let speedTimer: ReturnType<typeof setTimeout> | undefined;
+let wantedAt = 0;
+
+async function send(bytes: number[]) {
+  const id = state.devices.treadmill?.id;
+  if (!id) return;
+  // Some modules never answer the control request, yet accept the commands after it.
+  if (bytes !== ftms.REQUEST_CONTROL) {
+    clearTimeout(ackTimer);
+    ackTimer = setTimeout(() => warn(bytes === ftms.STOP
+      ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
+      : 'Bieżnia nie potwierdziła polecenia.'), 3000);
+  }
+  try {
+    await BleManager.write(id, ftms.FTMS, ftms.CONTROL_POINT, bytes);
+  } catch {
+    if (bytes === ftms.REQUEST_CONTROL) return;
+    clearTimeout(ackTimer);
+    warn(bytes === ftms.STOP
+      ? 'Nie udało się wysłać zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
+      : 'Nie udało się wysłać polecenia do bieżni.');
+  }
+}
+
+function onCommandResponse([kind, command, result]: number[]) {
+  if (kind !== 0x80 || command === ftms.REQUEST_CONTROL[0]) return;
+  clearTimeout(ackTimer);
+  if (result === 1) return;
+  set({ wanted: null });
+  if (result === 5) send(ftms.REQUEST_CONTROL);
+  warn(command === ftms.STOP[0]
+    ? 'Bieżnia odrzuciła zatrzymanie. Użyj pilota lub klucza bezpieczeństwa.'
+    : `Bieżnia odrzuciła polecenie (kod ${result}). Spróbuj ponownie.`);
+}
+
+function want(speed: number) {
+  wantedAt = Date.now();
+  set({ wanted: speed });
+}
+
+export const start = () => {
+  send(ftms.START);
+};
+
+export function stop() {
+  clearTimeout(speedTimer);
+  set({ auto: false, wanted: null });
+  send(ftms.STOP);
+}
+
+/** One tap on a tile: the next half of km/h up or down. */
+export function changeSpeed(direction: 1 | -1) {
+  if (state.speed === 0) return;
+  if (state.auto) stopAuto('Zmieniono prędkość ręcznie. Prędkość automatyczna wyłączona.');
+  want(clampSpeed(halfStep(state.wanted ?? state.speed, direction), state.range));
+  // Send a series of quick taps as one command.
+  clearTimeout(speedTimer);
+  speedTimer = setTimeout(() => {
+    if (state.wanted !== null) send(ftms.setSpeed(state.wanted));
+  }, 300);
+}
+
+const halfStep = (value: number, direction: 1 | -1) =>
+  (direction > 0 ? Math.floor(value * 2 + 0.01) + 1 : Math.ceil(value * 2 - 0.01) - 1) / 2;
+
+export const changeTargetHr = (direction: 1 | -1) =>
+  setSettings({ targetHr: Math.min(190, Math.max(80, state.targetHr + direction * 5)) });
+
+export const changeLimit = (direction: 1 | -1) =>
+  setSettings({ limit: clampSpeed(halfStep(state.limit, direction), state.range) });
+
+// ---- Automatic speed ----
+
+let hrSamples: HrSample[] = [];
+let autoAt = 0;
+let autoSpeed: number | null = null;
+
+export function toggleAuto() {
+  if (state.auto) {
+    set({ auto: false });
+    return;
+  }
+  autoAt = Date.now();
+  autoSpeed = null;
+  set({ auto: true, message: null });
+}
+
+function stopAuto(reason: string) {
+  set({ auto: false });
+  warn(reason);
+}
+
+function runAuto(now: number) {
+  const lastHrAt = hrSamples.at(-1)?.at ?? 0;
+  if (now - lastHrAt > 30_000) {
+    stopAuto('Brak tętna z opaski. Prędkość automatyczna wyłączona, taśma utrzymuje obecną prędkość.');
+    return;
+  }
+  if (state.speed === 0 || state.wanted !== null) return;
+  if (autoSpeed !== null && Math.abs(state.speed - autoSpeed) > 0.3) {
+    stopAuto('Prędkość zmieniono na bieżni. Prędkość automatyczna wyłączona.');
+    return;
+  }
+  if (now - autoAt < AUTO_INTERVAL) return;
+  autoAt = now;
+  const next = clampSpeed(nextAutoSpeed({
+    speed: state.speed, samples: hrSamples, now, target: state.targetHr, limit: state.limit,
+  }), state.range);
+  if (Math.abs(next - state.speed) < 0.05) return;
+  autoSpeed = next;
+  want(next);
+  send(ftms.setSpeed(next));
+}
+
+// ---- Incoming data ----
+
+let data: ftms.TreadmillData = {};
+let lastPacketAt = 0;
+let lastMovingAt = 0;
+let savedAt = 0;
+
+function onTreadmillData(bytes: number[]) {
+  const now = Date.now();
+  const before = data;
+  data = { ...data, ...ftms.parseTreadmillData(bytes) };
+  const speed = data.speed ?? 0;
+  const wasMoving = state.speed > 0;
+  const seconds = lastPacketAt ? Math.min(5, (now - lastPacketAt) / 1000) : 0;
+  lastPacketAt = now;
+
+  if (now - (hrSamples.at(-1)?.at ?? 0) > 10_000 && state.hr !== null) set({ hr: null });
+  const reached = state.wanted !== null && (Math.abs(speed - state.wanted) < 0.05 || now - wantedAt > 10_000);
+  set({ speed, wanted: reached ? null : state.wanted });
+
+  // A stop shorter than a minute or a dropout shorter than five is a break in the same workout.
+  if (state.workout && now - lastMovingAt > (speed > 0 ? 300_000 : 60_000)) finishWorkout();
+  if (speed > 0) {
+    lastMovingAt = now;
+    if (!wasMoving) autoAt = now;
+  } else if (wasMoving) {
+    set({ auto: false, wanted: null });
+  }
+
+  const workout = state.workout ?? (speed > 0 ? newWorkout(now) : null);
+  if (workout) {
+    set({ workout: addToWorkout(workout, before, data, speed > 0 ? state.hr : null, seconds) });
+    if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
+  }
+  if (state.auto) runAuto(now);
+}
+
+function persistWorkout() {
+  if (!state.workout) return;
+  savedAt = Date.now();
+  try {
+    saveWorkout(state.workout);
+  } catch {
+    warn('Nie udało się zapisać treningu.');
+  }
+}
+
+function finishWorkout() {
+  persistWorkout();
+  set({ workout: null });
+}
+
+function onHeartRate(bytes: number[]) {
+  const bpm = ftms.parseHeartRate(bytes);
+  if (bpm !== null) {
+    const now = Date.now();
+    hrSamples = [...hrSamples.filter((s) => now - s.at < 30_000), { at: now, bpm }];
+  }
+  set({ hr: bpm });
+}
+
+// ---- Start ----
+
+BleManager.onDidUpdateState(({ state: bluetooth }) => {
+  const wasOn = state.bluetooth === BleState.On;
+  set({ bluetooth });
+  for (const role of ['treadmill', 'band'] as const) {
+    if (bluetooth === BleState.On) {
+      if (!wasOn) connect(role);
+    } else {
+      attempts[role]++;
+      linkLost(role);
+    }
+  }
+});
+
+BleManager.onDiscoverPeripheral((p) => {
+  if (p.name || p.advertising.localName) set({ found: [...state.found.filter((x) => x.id !== p.id), p] });
+});
+
+BleManager.onDisconnectPeripheral(({ peripheral }) => {
+  for (const role of ['treadmill', 'band'] as const) {
+    // While connecting, the rejected promise in connect() handles the retry.
+    if (state.devices[role]?.id !== peripheral || state.links[role] !== 'on') continue;
+    linkLost(role);
+    if (!state.message) warn(`Utracono połączenie: ${NAMES[role]}. Łączę ponownie.`);
+    connect(role);
+  }
+});
+
+BleManager.onDidUpdateNotificationStateFor((e) => {
+  // The library resolves startNotification() even when iOS refuses it.
+  if (!e.isNotifying && e.code) warn('Urządzenie odmówiło przesyłania danych. Połącz je ponownie.');
+});
+
+BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic, value }) => {
+  if (peripheral === state.devices.band?.id && characteristic === ftms.HEART_RATE_MEASUREMENT) onHeartRate(value);
+  if (peripheral !== state.devices.treadmill?.id) return;
+  if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(value);
+  if (characteristic === ftms.CONTROL_POINT) onCommandResponse(value);
+});
+
+BleManager.start({ showAlert: true })
+  .then(() => BleManager.checkState())
+  .catch(() => warn('Nie udało się uruchomić Bluetooth.'));

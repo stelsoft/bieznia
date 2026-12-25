@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed } from '../src/ftms.ts';
+import { addToWorkout, AUTO_INTERVAL, clampSpeed, newWorkout, nextAutoSpeed, type HrSample } from '../src/training.ts';
+
+test('treadmill data: speed, distance, energy, time', () => {
+  // flags 0x0484: distance + energy + elapsed; 6.50 km/h, 1234 m, 87 kcal, 725 s
+  const b = [0x84, 0x04, 0x8a, 0x02, 0xd2, 0x04, 0x00, 87, 0, 0, 0, 0, 0xd5, 0x02];
+  assert.deepEqual(parseTreadmillData(b), { speed: 6.5, distance: 1234, kcal: 87, elapsed: 725 });
+});
+
+test('treadmill data: both pace sizes, split packet, truncated packet', () => {
+  assert.equal(parseTreadmillData([0x20, 0x04, 0x64, 0x00, 9, 60, 0]).elapsed, 60);
+  assert.equal(parseTreadmillData([0x20, 0x04, 0x64, 0x00, 9, 9, 60, 0]).elapsed, 60);
+  assert.deepEqual(parseTreadmillData([0x01, 0x04, 60, 0]), { elapsed: 60 });
+  assert.deepEqual(parseTreadmillData([0x04, 0x00, 0x64, 0x00, 5]), { speed: 1 });
+  assert.deepEqual(parseTreadmillData([]), {});
+});
+
+test('heart rate: 8 and 16 bit, no contact, no reading', () => {
+  assert.equal(parseHeartRate([0x00, 128]), 128);
+  assert.equal(parseHeartRate([0x01, 0x2c, 0x01]), 300);
+  assert.equal(parseHeartRate([0x06, 128]), 128);
+  assert.equal(parseHeartRate([0x04, 128]), null);
+  assert.equal(parseHeartRate([0x00, 0]), null);
+});
+
+test('speed command and range', () => {
+  assert.deepEqual(setSpeed(6.5), [0x02, 0x8a, 0x02]);
+  assert.deepEqual(parseSpeedRange([80, 0, 0x78, 0x05, 10, 0]), { min: 0.8, max: 14, step: 0.1 });
+  assert.deepEqual(parseSpeedRange([0, 0, 0, 0, 0, 0]), DEFAULT_RANGE);
+  assert.equal(clampSpeed(6.34, DEFAULT_RANGE), 6.3);
+  assert.equal(clampSpeed(20, DEFAULT_RANGE), 14);
+  assert.equal(clampSpeed(0, DEFAULT_RANGE), 0.8);
+});
+
+test('auto speed settles on the target for runners of different fitness', () => {
+  for (const gain of [7, 10, 15]) for (const lag of [30, 45, 60]) {
+    const target = 135;
+    let speed = 1, hr = 75, peak = 0;
+    const samples: HrSample[] = [];
+    const late: number[] = [];
+    for (let s = 0; s < 1800; s++) {
+      hr += (70 + gain * speed - hr) / lag;
+      peak = Math.max(peak, hr);
+      // the band reports 5 s late
+      samples.push({ at: (s + 5) * 1000, bpm: Math.round(hr) });
+      if (s > 0 && s % (AUTO_INTERVAL / 1000) === 0) {
+        const seen = samples.filter((x) => x.at <= s * 1000);
+        speed = clampSpeed(nextAutoSpeed({ speed, samples: seen, now: s * 1000, target, limit: 12 }), DEFAULT_RANGE);
+      }
+      if (s > 1200) late.push(hr);
+    }
+    const label = `gain ${gain}, lag ${lag}`;
+    assert.ok(peak < target + 12, `${label}: peak ${peak}`);
+    assert.ok(late.every((x) => Math.abs(x - target) <= 7), `${label}: ${Math.min(...late)}-${Math.max(...late)}`);
+  }
+});
+
+test('auto speed: limits and safety', () => {
+  const at = (bpm: number) => [{ at: 0, bpm }];
+  const base = { now: 0, target: 130, limit: 8 };
+  assert.equal(nextAutoSpeed({ ...base, speed: 8, samples: at(90) }), 8);
+  assert.equal(nextAutoSpeed({ ...base, speed: 12, samples: at(90) }), 11);
+  assert.equal(nextAutoSpeed({ ...base, speed: 6, samples: at(150) }), 5);
+  assert.equal(nextAutoSpeed({ ...base, speed: 6, samples: at(131) }), 6);
+  assert.equal(nextAutoSpeed({ ...base, speed: 6, samples: [] }), 6);
+});
+
+test('workout follows treadmill counters, also after a reset', () => {
+  let w = addToWorkout(newWorkout(0), {}, { speed: 6, distance: 100, elapsed: 60, kcal: 5 }, 120, 1);
+  w = addToWorkout(w, { distance: 100, elapsed: 60, kcal: 5 }, { speed: 6, distance: 110, elapsed: 66, kcal: 6 }, 130, 1);
+  w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
+  assert.deepEqual(w, { startedAt: 0, duration: 67, distance: 112, kcal: 6, hrSum: 250, hrCount: 2, hrMax: 130 });
+  assert.equal(addToWorkout(newWorkout(0), {}, { speed: 3.6 }, null, 2).distance, 2);
+});
