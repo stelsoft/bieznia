@@ -327,21 +327,38 @@ function Time({ duration, running, tall }: { duration: number; running: boolean;
     const timer = setInterval(update, 47);
     return () => clearInterval(timer);
   }, [duration, running]);
+  const hour = useHour();
   return (
-    <Stat label="Czas" tall={tall} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+    <Stat label="Czas" note={hour} tall={tall} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
   );
 }
 
-function Stat({ label, tall, value, small, color = colors.text }: {
+/** The status bar with the hour is hidden on a phone that lies on its side or stands upside down. */
+function useHour() {
+  const read = () => new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  const [hour, setHour] = useState(read);
+  useEffect(() => {
+    const timer = setInterval(() => setHour(read()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return hour;
+}
+
+function Stat({ label, note, tall, value, small, color = colors.text }: {
   label: string;
+  /** Opposite the label. */
+  note?: string;
   tall: boolean;
   value: string;
   small?: string;
   color?: string;
 }) {
   return (
-    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}${note ? `, godzina ${note}` : ''}`}>
+      <View style={note ? styles.labelRow : null}>
+        <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+        {note && <Text style={styles.label}>{note}</Text>}
+      </View>
       <View style={styles.statRow}>
         <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
         {small && <Text style={[styles.label, tall ? styles.smallTall : styles.small]}>{small}</Text>}
@@ -710,6 +727,7 @@ const styles = StyleSheet.create({
   chip: { flex: 1, minHeight: 52, padding: 6 },
   chipText: { color: colors.text, fontSize: 17, fontFamily: fonts.bold },
   label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignSelf: 'stretch', paddingHorizontal: 12 },
   message: { backgroundColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
   stat: { flex: 1, paddingVertical: 6, paddingHorizontal: 2 },
