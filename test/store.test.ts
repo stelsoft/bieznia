@@ -274,3 +274,17 @@ test('searching ends by itself, when Bluetooth goes off and when the list is clo
     assert.equal(scanning(), false);
   }
 });
+
+test('dimming settings stop at both ends', () => {
+  const values = (change: (direction: 1 | -1) => void, key: 'dimAfter' | 'dimLevel') => {
+    for (let i = 0; i < 20; i++) change(-1);
+    const seen = [store.useStore()[key]];
+    for (let i = 0; i < 20; i++) {
+      change(1);
+      seen.push(store.useStore()[key]);
+    }
+    return [...new Set(seen)];
+  };
+  assert.deepEqual(values(store.changeDimAfter, 'dimAfter'), [0, 5, 10, 15, 30, 60, 120, 300]);
+  assert.deepEqual(values(store.changeDimLevel, 'dimLevel'), [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 97]);
+});

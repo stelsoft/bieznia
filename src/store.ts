@@ -382,13 +382,17 @@ export const changeFavorite = (index: number, direction: 1 | -1) =>
 
 export const toggleKeepAwake = () => setSettings({ keepAwake: !state.keepAwake });
 
-const DIM_AFTER = [0, 15, 30, 60, 120, 300];
+const DIM_AFTER = [0, 5, 10, 15, 30, 60, 120, 300];
+const DIM_LEVEL = [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 97];
+
+const neighbour = (list: number[], value: number, direction: 1 | -1) =>
+  list[list.indexOf(value) + direction] ?? value;
 
 export const changeDimAfter = (direction: 1 | -1) =>
-  setSettings({ dimAfter: DIM_AFTER[DIM_AFTER.indexOf(state.dimAfter) + direction] ?? state.dimAfter });
+  setSettings({ dimAfter: neighbour(DIM_AFTER, state.dimAfter, direction) });
 
 export const changeDimLevel = (direction: 1 | -1) =>
-  setSettings({ dimLevel: Math.min(90, Math.max(10, state.dimLevel + direction * 10)) });
+  setSettings({ dimLevel: neighbour(DIM_LEVEL, state.dimLevel, direction) });
 
 // ---- Automatic speed ----
 
