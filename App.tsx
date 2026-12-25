@@ -1,7 +1,7 @@
 import { useKeepAwake } from 'expo-keep-awake';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
@@ -58,7 +58,7 @@ function Main() {
         </Tile>
       )}
 
-      <View style={styles.row}>
+      <View style={[styles.row, styles.stats]}>
         <Stat label="Czas" value={clock(s.workout?.duration ?? 0)} />
         <Stat label="Km" value={decimal((s.workout?.distance ?? 0) / 1000, 2)} />
         <Stat label="Kalorie" value={String(s.workout?.kcal ?? 0)} />
@@ -67,11 +67,11 @@ function Main() {
 
       <Adjust
         label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
-        note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)}`}
+        note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
         disabled={!connected || !moving} onChange={store.changeSpeed}
       />
       <Adjust
-        label="Tętno docelowe" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
+        label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
         onChange={store.changeTargetHr}
       />
       <Adjust
@@ -131,21 +131,25 @@ function Tile({ label, selected, disabled, style, onPress, children }: {
 }
 
 function Device({ role, label, onPress }: { role: Role; label: string; onPress: (role: Role) => void }) {
-  const link = useStore().links[role];
-  const status = { off: 'połącz', connecting: 'łączę…', on: 'połączono' }[link];
+  const { links, hr } = useStore();
+  const link = links[role];
+  const noPulse = role === 'band' && link === 'on' && hr === null;
+  const status = noPulse ? 'brak tętna' : { off: 'połącz', connecting: 'łączę…', on: 'połączono' }[link];
   return (
     <Tile style={styles.chip} label={`${label}: ${status}`} onPress={() => onPress(role)}>
       <Text style={styles.chipText}>{label}</Text>
-      <Text style={[styles.label, link === 'on' && { color: colors.start }]}>{status}</Text>
+      <Text style={[styles.label, link === 'on' && { color: noPulse ? colors.auto : colors.start }]}>{status}</Text>
     </Tile>
   );
 }
 
 function Stat({ label, value, color = colors.text }: { label: string; value: string; color?: string }) {
+  // Two rows of large numbers, or one row on short screens such as iPhone SE.
+  const tall = useWindowDimensions().height >= 800;
   return (
-    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
+    <View style={[styles.tile, styles.stat, tall && styles.statTall]} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-      <Text style={[styles.statValue, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
     </View>
   );
 }
@@ -165,9 +169,8 @@ function Adjust({ label, unit, value, note, color = colors.text, disabled, onCha
         <Text style={styles.stepText}>−</Text>
       </Tile>
       <View style={[styles.tile, styles.value]} accessible accessibilityLabel={`${label}: ${value} ${unit}`}>
-        <Text style={styles.label}>{label}</Text>
+        <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{note ?? `${label}, ${unit}`}</Text>
         <Text style={[styles.valueText, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-        <Text style={styles.label}>{note ?? unit}</Text>
       </View>
       <Tile style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
         <Text style={styles.stepText}>+</Text>
@@ -283,8 +286,11 @@ const styles = StyleSheet.create({
   label: { color: colors.muted, fontSize: 14 },
   message: { backgroundColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontWeight: '600' },
-  stat: { flex: 1, paddingVertical: 8, paddingHorizontal: 4 },
-  statValue: { fontSize: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  stats: { flexWrap: 'wrap' },
+  stat: { flexGrow: 1, flexBasis: '20%', paddingVertical: 6, paddingHorizontal: 2 },
+  statTall: { flexBasis: '40%' },
+  statValue: { fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  statValueTall: { fontSize: 48, lineHeight: 52 },
   adjust: { flex: 1 },
   step: { flex: 1 },
   stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontWeight: '500' },

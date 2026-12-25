@@ -73,7 +73,6 @@ export const dismissMessage = () => set({ message: null });
 
 // ---- Connections ----
 
-const NAMES: Record<Role, string> = { treadmill: 'bieżnia', band: 'opaska' };
 const REQUIRED: Record<Role, string> = {
   treadmill: ftms.TREADMILL_DATA,
   band: ftms.HEART_RATE_MEASUREMENT,
@@ -269,7 +268,9 @@ function stopAuto(reason: string) {
 function runAuto(now: number) {
   const lastHrAt = hrSamples.at(-1)?.at ?? 0;
   if (now - lastHrAt > 30_000) {
-    stopAuto('Brak tętna z opaski. Prędkość automatyczna wyłączona, taśma utrzymuje obecną prędkość.');
+    // No banner: the band and AUTO tiles already show it.
+    Vibration.vibrate();
+    set({ auto: false });
     return;
   }
   if (state.speed === 0 || state.wanted !== null) return;
@@ -377,7 +378,7 @@ BleManager.onDisconnectPeripheral(({ peripheral }) => {
     // While connecting, the rejected promise in connect() handles the retry.
     if (state.devices[role]?.id !== peripheral || state.links[role] !== 'on') continue;
     linkLost(role);
-    if (!state.message) warn(`Utracono połączenie: ${NAMES[role]}. Łączę ponownie.`);
+    if (role === 'treadmill' && !state.message) warn('Utracono połączenie z bieżnią. Łączę ponownie.');
     connect(role);
   }
 });
