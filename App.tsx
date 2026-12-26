@@ -5,7 +5,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { Accelerometer } from 'expo-sensors';
 import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
@@ -268,10 +268,12 @@ function MainButton({ label, color, low, busy, disabled, onPress }: {
   );
 }
 
-function Tile({ label, always, selected, busy, disabled, style, onPress, children }: {
+function Tile({ label, always, repeat, selected, busy, disabled, style, onPress, children }: {
   label: string;
   /** Works on a dimmed screen too. */
   always?: boolean;
+  /** Held down, it keeps pressing itself, faster and faster. */
+  repeat?: boolean;
   selected?: boolean;
   busy?: boolean;
   disabled?: boolean;
@@ -279,8 +281,16 @@ function Tile({ label, always, selected, busy, disabled, style, onPress, childre
   onPress: () => void;
   children: React.ReactNode;
 }) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const release = () => clearTimeout(timer.current);
+  useEffect(() => release, []);
+  const press = (delay: number) => {
+    onPress();
+    timer.current = setTimeout(() => press(Math.max(60, delay - 20)), delay);
+  };
   return (
     <Pressable
+      onLongPress={repeat ? () => press(250) : undefined} onPressOut={release}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, busy, disabled }}
       disabled={disabled}
       onPress={() => {
@@ -408,7 +418,7 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
     <View style={[styles.tile, styles.setting]}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{`${label}, ${unit}`}</Text>
       <View style={styles.settingRow}>
-        <Tile style={styles.settingStep} label={`${label}: mniej`} onPress={() => onChange(-1)}>
+        <Tile repeat style={styles.settingStep} label={`${label}: mniej`} onPress={() => onChange(-1)}>
           <Text style={styles.settingStepText}>−</Text>
         </Tile>
         <Text
@@ -417,7 +427,7 @@ function Setting({ label, unit, value, color = colors.text, onChange }: {
         >
           {value}
         </Text>
-        <Tile style={styles.settingStep} label={`${label}: więcej`} onPress={() => onChange(1)}>
+        <Tile repeat style={styles.settingStep} label={`${label}: więcej`} onPress={() => onChange(1)}>
           <Text style={styles.settingStepText}>+</Text>
         </Tile>
       </View>

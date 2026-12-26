@@ -382,8 +382,9 @@ export const changeSpeedStep = (direction: 1 | -1) =>
   setSettings({ speedStep: Math.min(1, Math.max(0.1, Math.round(state.speedStep * 10 + direction) / 10)) });
 
 export const changeStartSpeed = (direction: 1 | -1) => {
-  const next = state.startSpeed === 0 && direction > 0 ? 1 : halfStep(state.startSpeed, direction);
-  setSettings({ startSpeed: next < 1 ? 0 : Math.min(state.range.max, next) });
+  const { startSpeed, range } = state;
+  if (startSpeed === 0) setSettings({ startSpeed: direction > 0 ? range.min : 0 });
+  else setSettings({ startSpeed: direction < 0 && startSpeed <= range.min ? 0 : moved(startSpeed, direction, 0.1) });
 };
 
 export const changeFavorite = (index: number, direction: 1 | -1) =>

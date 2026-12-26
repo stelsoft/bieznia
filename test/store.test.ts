@@ -308,7 +308,7 @@ test('the speed set for the start: only after START in the app, not after a paus
   go();
   assert.deepEqual(speeds(), [], 'off by default');
   end();
-  for (let i = 0; i < 7; i++) store.changeStartSpeed(1);
+  for (let i = 0; i < 33; i++) store.changeStartSpeed(1);
   assert.equal(store.useStore().startSpeed, 4);
   go();
   assert.deepEqual(speeds(), ['2 144 1']);
@@ -329,7 +329,7 @@ test('the speed set for the start: only after START in the app, not after a paus
   belt(1);
   mock.timers.tick(400);
   assert.deepEqual(speeds(), [], 'stopped before the belt moved');
-  for (let i = 0; i < 8; i++) store.changeStartSpeed(-1);
+  for (let i = 0; i < 40; i++) store.changeStartSpeed(-1);
   assert.equal(store.useStore().startSpeed, 0);
   end();
 });
