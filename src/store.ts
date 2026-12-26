@@ -479,6 +479,7 @@ function onTreadmillData(bytes: number[]) {
   if (now - (hrSamples.at(-1)?.at ?? 0) > 10_000 && state.hr !== null) set({ hr: null });
   // A belt that is still changing its speed is on the way to the wanted one.
   if (speed !== state.speed) wantedAt = now;
+  if (boost && speed !== state.speed) logBoost('speed', speed, now);
   const reached = state.wanted !== null && (Math.abs(speed - state.wanted) < 0.05 || now - wantedAt > 10_000);
   set({ speed, wanted: reached ? null : state.wanted });
 
@@ -492,12 +493,17 @@ function onTreadmillData(bytes: number[]) {
       set({ paused: false });
       // Only for START in the app: a belt started on the console or after a pause must not speed up by itself.
       const started = state.pending === 'start' || (state.starting && !state.pending);
-      if (started && !state.workout && state.startSpeed) setSpeed(state.startSpeed);
+      if (started && !state.workout && state.startSpeed) {
+        setSpeed(state.startSpeed);
+        boost = { speed: state.startSpeed, at: now, tries: 0, stuckAt: null };
+      }
     }
     if (state.starting || state.pending === 'start') set({ starting: false, pending: null });
   } else if (wasMoving) {
     set({ auto: false, wanted: null });
   }
+
+  if (boost) pushStartSpeed(speed, now);
 
   if (!state.workout && speed === 0) rest ??= data;
   const workout = state.workout ?? (speed > 0 ? newWorkout(now) : null);
@@ -511,6 +517,35 @@ function onTreadmillData(bytes: number[]) {
   }
   if (state.auto) runAuto(now);
   settle();
+}
+
+/** The speed for the start, until the belt gets to it. */
+let boost: { speed: number; at: number; tries: number; stuckAt: number | null } | null = null;
+
+const logBoost = (step: string, speed: number, now: number) =>
+  Sentry.logger.info('treadmill: start speed', { step, speed, wanted: boost?.speed, tries: boost?.tries, ms: now - (boost?.at ?? now) });
+
+/** During its countdown the treadmill confirms a new speed, but ignores it. So repeat it as long as the belt keeps its first speed. */
+function pushStartSpeed(speed: number, now: number) {
+  if (!boost) return;
+  if (state.wanted !== boost.speed) {
+    // Reached, or replaced by a stop, a pause, a tile or AUTO.
+    logBoost(Math.abs(speed - boost.speed) < 0.05 ? 'reached' : 'ended', speed, now);
+    boost = null;
+    return;
+  }
+  if (now - wantedAt < 2000 || now - sentAt < 2000) return;
+  // Another steady speed was chosen on the console.
+  if (boost.tries === 4 || (boost.stuckAt !== null && boost.stuckAt !== speed)) {
+    logBoost('given up', speed, now);
+    boost = null;
+    set({ wanted: null });
+    return;
+  }
+  boost.tries++;
+  boost.stuckAt = speed;
+  logBoost('again', speed, now);
+  send(ftms.setSpeed(boost.speed));
 }
 
 function persistWorkout() {

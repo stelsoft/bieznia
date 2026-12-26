@@ -290,7 +290,6 @@ test('dimming settings stop at both ends', () => {
 });
 
 test('the speed set for the start: only after START in the app, not after a pause or a stop', () => {
-  const belt = (kmh: number) => receive('2acd', [0, 0, (kmh * 100) & 0xff, (kmh * 100) >> 8]);
   const speeds = () => ble.writes.filter((bytes) => bytes.startsWith('2 '));
   const end = () => {
     store.stop();
@@ -332,4 +331,68 @@ test('the speed set for the start: only after START in the app, not after a paus
   for (let i = 0; i < 40; i++) store.changeStartSpeed(-1);
   assert.equal(store.useStore().startSpeed, 0);
   end();
+});
+
+test('the start speed is repeated until the belt follows, and only while nothing else was chosen', () => {
+  const speeds = () => ble.writes.filter((bytes) => bytes.startsWith('2 ')).length;
+  let now = Date.now();
+  const clock = mock.method(Date, 'now', () => now);
+  // One packet per second, each command confirmed at once, as the treadmill does during its countdown.
+  const wait = (seconds: number, kmh: number) => {
+    for (let i = 0; i < seconds; i++) {
+      now += 1000;
+      const before = speeds();
+      mock.timers.tick(1000);
+      belt(kmh);
+      if (speeds() > before) answer(SPEED, OK);
+    }
+  };
+  const begin = () => {
+    store.stop();
+    answer(HALT, OK);
+    belt(0);
+    now += 100_000;
+    ble.writes.length = 0;
+    store.start();
+    answer(7, OK);
+    belt(1);
+  };
+  for (let i = 0; i < 33; i++) store.changeStartSpeed(1);
+
+  begin();
+  wait(4, 1);
+  assert.equal(speeds(), 2, 'ignored, so sent again');
+  for (const kmh of [2, 3, 4]) wait(1, kmh);
+  wait(20, 4);
+  assert.equal(speeds(), 2, 'reached');
+  assert.equal(store.useStore().wanted, null);
+
+  begin();
+  wait(30, 1);
+  assert.ok(speeds() <= 5, `gives up, sent ${speeds()} times`);
+
+  begin();
+  wait(4, 1);
+  wait(20, 2);
+  assert.equal(speeds(), 2, 'changed on the console');
+
+  begin();
+  wait(1, 1);
+  store.pause();
+  answer(HALT, OK);
+  wait(20, 1);
+  assert.equal(speeds(), 1, 'paused');
+
+  begin();
+  wait(1, 1);
+  store.setSpeed(2);
+  wait(20, 1);
+  assert.equal(speeds(), 2, 'another speed chosen');
+  assert.equal(message(), null);
+
+  for (let i = 0; i < 40; i++) store.changeStartSpeed(-1);
+  store.stop();
+  answer(HALT, OK);
+  belt(0);
+  clock.mock.restore();
 });
