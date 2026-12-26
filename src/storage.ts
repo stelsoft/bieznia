@@ -10,6 +10,8 @@ export type Settings = {
   favorites: number[];
   /** Change made by one tap on - or + on the main screen, km/h. */
   speedStep: number;
+  /** Speed set by itself when a workout started in the app gets the belt moving, km/h. 0 leaves it to the treadmill. */
+  startSpeed: number;
   keepAwake: boolean;
   /** Seconds without a touch before the screen dims, 0 for never. */
   dimAfter: number;

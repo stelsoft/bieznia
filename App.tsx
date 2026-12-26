@@ -624,8 +624,12 @@ function Settings({ onClose }: { onClose: () => void }) {
             </View>
             <View style={styles.row}>
               <Setting
-                label="Krok przycisków − i +" unit="km/h" value={decimal(s.speedStep)} color={colors.speed}
+                label="Krok − i +" unit="km/h" value={decimal(s.speedStep)} color={colors.speed}
                 onChange={store.changeSpeedStep}
+              />
+              <Setting
+                label="Po starcie" unit="km/h" value={s.startSpeed ? decimal(s.startSpeed) : 'brak'} color={colors.speed}
+                onChange={store.changeStartSpeed}
               />
             </View>
             <Text style={styles.section} accessibilityRole="header">Ulubione prędkości</Text>

@@ -35,7 +35,7 @@ type State = Settings & {
 };
 
 let state: State = {
-  devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3,
+  devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3, startSpeed: 0,
   keepAwake: true, dimAfter: 0, dimLevel: 70,
   ...loadSettings(),
   bluetooth: BleState.Unknown,
@@ -66,9 +66,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel } = state;
+  const { devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep, keepAwake, dimAfter, dimLevel });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -381,6 +381,11 @@ export const changeLimit = (direction: 1 | -1) =>
 export const changeSpeedStep = (direction: 1 | -1) =>
   setSettings({ speedStep: Math.min(1, Math.max(0.1, Math.round(state.speedStep * 10 + direction) / 10)) });
 
+export const changeStartSpeed = (direction: 1 | -1) => {
+  const next = state.startSpeed === 0 && direction > 0 ? 1 : halfStep(state.startSpeed, direction);
+  setSettings({ startSpeed: next < 1 ? 0 : Math.min(state.range.max, next) });
+};
+
 export const changeFavorite = (index: number, direction: 1 | -1) =>
   setSettings({
     favorites: state.favorites.map((f, i) => (i === index ? moved(f, direction, 0.1) : f)),
@@ -484,6 +489,9 @@ function onTreadmillData(bytes: number[]) {
     if (!wasMoving) {
       autoAt = now;
       set({ paused: false });
+      // Only for START in the app: a belt started on the console or after a pause must not speed up by itself.
+      const started = state.pending === 'start' || (state.starting && !state.pending);
+      if (started && !state.workout && state.startSpeed) setSpeed(state.startSpeed);
     }
     if (state.starting || state.pending === 'start') set({ starting: false, pending: null });
   } else if (wasMoving) {

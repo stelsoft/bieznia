@@ -288,3 +288,48 @@ test('dimming settings stop at both ends', () => {
   assert.deepEqual(values(store.changeDimAfter, 'dimAfter'), [0, 5, 10, 15, 30, 60, 120, 300]);
   assert.deepEqual(values(store.changeDimLevel, 'dimLevel'), [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 97]);
 });
+
+test('the speed set for the start: only after START in the app, not after a pause or a stop', () => {
+  const belt = (kmh: number) => receive('2acd', [0, 0, (kmh * 100) & 0xff, (kmh * 100) >> 8]);
+  const speeds = () => ble.writes.filter((bytes) => bytes.startsWith('2 '));
+  const end = () => {
+    store.stop();
+    answer(HALT, OK);
+    belt(0);
+    ble.writes.length = 0;
+  };
+  const go = () => {
+    store.start();
+    answer(7, OK);
+    belt(1);
+    mock.timers.tick(400);
+  };
+  end();
+  go();
+  assert.deepEqual(speeds(), [], 'off by default');
+  end();
+  for (let i = 0; i < 7; i++) store.changeStartSpeed(1);
+  assert.equal(store.useStore().startSpeed, 4);
+  go();
+  assert.deepEqual(speeds(), ['2 144 1']);
+  store.pause();
+  answer(HALT, OK);
+  belt(0);
+  ble.writes.length = 0;
+  go();
+  assert.deepEqual(speeds(), [], 'after a pause');
+  end();
+  belt(1);
+  mock.timers.tick(400);
+  assert.deepEqual(speeds(), [], 'started on the console');
+  end();
+  store.start();
+  answer(7, OK);
+  store.stop();
+  belt(1);
+  mock.timers.tick(400);
+  assert.deepEqual(speeds(), [], 'stopped before the belt moved');
+  for (let i = 0; i < 8; i++) store.changeStartSpeed(-1);
+  assert.equal(store.useStore().startSpeed, 0);
+  end();
+});
