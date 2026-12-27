@@ -91,11 +91,14 @@ function Main() {
   const low = landscape && height < 500;
   // Two rows of large numbers, or one row on short screens such as iPhone SE.
   const tall = landscape || height >= 800;
+  // Upright the measurements take all the height that the controls leave.
+  const grow = tall && !landscape;
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
   const running = moving || s.starting;
   const canSteer = connected && moving && !s.pending;
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
+  const size = !tall ? 'small' : grow && !message ? 'big' : 'tall';
 
   useEffect(() => {
     if (!s.keepAwake) return;
@@ -176,7 +179,7 @@ function Main() {
       }}
     >
       {/* New keys after a rotation: the native layout engine keeps stale sizes in views it has already measured. */}
-      <View key={`data-${landscape}`} style={[styles.part, landscape && styles.sideReversed]}>
+      <View key={`data-${landscape}`} style={[styles.part, grow && styles.side, landscape && styles.sideReversed]}>
         {landscape ? devices : mainButtons}
 
         {message && (
@@ -185,23 +188,23 @@ function Main() {
           </Tile>
         )}
 
-        <View style={[tall ? styles.part : styles.row, landscape && styles.side]}>
-          <View style={[styles.row, (landscape || !tall) && styles.side]}>
-            <Time key={s.workout?.startedAt} tall={tall} duration={s.workout?.duration ?? 0} running={moving} />
-            <Stat label="Km" tall={tall} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
+        <View style={[tall ? styles.part : styles.row, tall && styles.side]}>
+          <View style={[styles.row, styles.side]}>
+            <Time key={s.workout?.startedAt} size={size} duration={s.workout?.duration ?? 0} running={moving} />
+            <Stat label="Km" size={size} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
           </View>
-          <View style={[styles.row, (landscape || !tall) && styles.side]}>
-            <Stat label="Kalorie" tall={tall} value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
-            <Stat label="Tętno" tall={tall} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
+          <View style={[styles.row, styles.side]}>
+            <Stat label="Kalorie" size={size} value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
+            <Stat label="Tętno" size={size} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
           </View>
         </View>
       </View>
 
-      <View key={`controls-${landscape}`} style={[styles.part, styles.side]}>
+      <View key={`controls-${landscape}`} style={[styles.part, !grow && styles.side]}>
         {landscape && mainButtons}
-        <View style={[landscape ? styles.row : styles.part, styles.side]}>
+        <View style={[landscape ? styles.row : styles.part, !grow && styles.side]}>
           {[0, 2].map((first) => (
-            <View key={first} style={[styles.row, styles.side]}>
+            <View key={first} style={[styles.row, grow ? { height: Math.round(height * 0.08) } : styles.side]}>
               {s.favorites.slice(first, first + 2).map((kmh, i) => {
                 const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
                 return (
@@ -320,11 +323,13 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
   );
 }
 
+type Size = 'small' | 'tall' | 'big';
+
 // The treadmill sends a second about when it already shows the next one.
 const LEAD = 1;
 
 /** The treadmill counts whole seconds. In between, this clock runs by itself, but never past the next second. */
-function Time({ duration, running, tall }: { duration: number; running: boolean; tall: boolean }) {
+function Time({ duration, running, size }: { duration: number; running: boolean; size: Size }) {
   const [shown, setShown] = useState(duration);
   useEffect(() => {
     const from = Date.now();
@@ -342,7 +347,7 @@ function Time({ duration, running, tall }: { duration: number; running: boolean;
   }, [duration, running]);
   const hour = useHour();
   return (
-    <Stat label="Czas" note={tall ? hour : undefined} tall={tall} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+    <Stat label="Czas" note={size === 'small' ? undefined : hour} size={size} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
   );
 }
 
@@ -357,11 +362,11 @@ function useHour() {
   return hour;
 }
 
-function Stat({ label, note, tall, value, small, color = colors.text }: {
+function Stat({ label, note, size, value, small, color = colors.text }: {
   label: string;
   /** Opposite the label. */
   note?: string;
-  tall: boolean;
+  size: Size;
   value: string;
   small?: string;
   color?: string;
@@ -373,9 +378,10 @@ function Stat({ label, note, tall, value, small, color = colors.text }: {
         {note && <Text style={styles.label}>{note}</Text>}
       </View>
       <View style={styles.statRow}>
-        <Text style={[styles.statValue, tall && styles.statValueTall, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-        {small && <Text style={[styles.label, tall ? styles.smallTall : styles.small]}>{small}</Text>}
+        <Text style={[styles.statValue, size !== 'small' && styles.statValueTall, size === 'big' && styles.statValueBig, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        {small && size !== 'big' && <Text style={[styles.label, size === 'tall' ? styles.smallTall : styles.small]}>{small}</Text>}
       </View>
+      {small && size === 'big' && <Text style={[styles.label, styles.smallBig]}>{small}</Text>}
     </View>
   );
 }
@@ -753,6 +759,9 @@ const styles = StyleSheet.create({
   smallTall: { fontSize: 18 },
   statValue: { flexShrink: 1, fontSize: 28, fontFamily: fonts.bold },
   statValueTall: { fontSize: 54, lineHeight: 56 },
+  statValueBig: { fontSize: 67, lineHeight: 70 },
+  // Under the clock, so that it gets the whole width.
+  smallBig: { position: 'absolute', right: 14, bottom: 5, fontSize: 18 },
   favorite: { flex: 1, minHeight: 60 },
   favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
   setting: { flex: 1, padding: 10, gap: 6 },
