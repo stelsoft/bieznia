@@ -512,7 +512,14 @@ function onTreadmillData(bytes: number[]) {
     // Without this a treadmill switched off at the end would keep the Android service running.
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
-    set({ workout: addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds) });
+    const next = addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
+    if (next.kcalMetres !== workout.kcalMetres) {
+      // How evenly the treadmill counts calories. The number of calories stays on the phone.
+      Sentry.logger.info('treadmill: kcal step', {
+        metres: Math.round(next.kcalMetres.at(-1)! * 10) / 10, speed, with_distance: data.distance !== before.distance,
+      });
+    }
+    set({ workout: next });
     if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
   }
   if (state.auto) runAuto(now);

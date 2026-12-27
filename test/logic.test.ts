@@ -81,7 +81,7 @@ test('workout follows treadmill counters, also after a reset', () => {
   w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
   assert.deepEqual(w, {
     startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0,
-    kcal: 6, countedKcal: 6, sinceKcal: 0, kcalMetres: (17 + 6 / 3.6) / 2, hrSum: 250, hrCount: 2, hrMax: 130,
+    kcal: 6, countedKcal: 6, sinceKcal: 0, kcalMetres: [6 / 3.6], hrSum: 250, hrCount: 2, hrMax: 130,
   });
   assert.equal(addToWorkout(newWorkout(0), {}, { speed: 3.6 }, null, 2).distance, 2);
 });
@@ -141,6 +141,22 @@ test('.9 kcal stays as long as the other tenths, also after changes of speed', (
   }
   const ratio = shown.nine / (shown.other / 9);
   assert.ok(ratio > 0.8 && ratio < 1.2, `.9 stays ${ratio.toFixed(2)} times as long`);
+});
+
+test('.9 kcal does not wait when the treadmill counts unevenly', () => {
+  let w = newWorkout(0);
+  let before = { kcal: 0 };
+  let waited = 0;
+  let longest = 0;
+  for (let s = 1; s <= 600; s++) {
+    // Calories that take 9, 18 and 18 s in turn.
+    const now = { speed: 4, kcal: Math.floor(s / 45) * 3 + (s % 45 >= 27 ? 2 : s % 45 >= 9 ? 1 : 0) };
+    w = addToWorkout(w, before, now, null, 1);
+    before = now;
+    waited = w.kcal.toFixed(1).endsWith('9') ? waited + 1 : 0;
+    if (s > 60) longest = Math.max(longest, waited);
+  }
+  assert.ok(longest <= 3, `.9 stays ${longest} s`);
 });
 
 test('phone upside down: standing, leaning, on its side, flat', () => {
