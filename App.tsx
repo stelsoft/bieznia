@@ -73,24 +73,18 @@ export default function App() {
 
 function Main() {
   const s = useStore();
-  const [picking, setPicking] = useState<Role | null>(null);
-  const [settings, setSettings] = useState(false);
+  const [sheet, setSheet] = useState<'devices' | 'settings' | null>(null);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const { flip, top, bottom, left, right } = useFlip();
   const insets = { paddingTop: 10 + top, paddingBottom: 10 + bottom, paddingLeft: 10 + left, paddingRight: 10 + right };
-  // A phone on its side has little height.
-  const low = landscape && height < 500;
-  // Two rows of large numbers, or one row on short screens such as iPhone SE.
-  const tall = landscape || height >= 800;
-  // Upright the measurements take all the height that the controls leave.
-  const grow = tall && !landscape;
+  // Short screens such as iPhone SE.
+  const low = !landscape && height < 700;
   const connected = s.links.treadmill === 'on';
   const moving = s.speed > 0;
   const running = moving || s.starting;
   const canSteer = connected && moving && !s.pending;
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
-  const size = !tall ? 'small' : grow && !message ? 'big' : 'tall';
 
   useEffect(() => {
     if (!s.keepAwake) return;
@@ -102,7 +96,7 @@ function Main() {
 
   const [dimmed, setDimmed] = useState(false);
   const [touches, setTouches] = useState(0);
-  const dimAfter = s.keepAwake && !picking && !settings ? s.dimAfter : 0;
+  const dimAfter = s.keepAwake && !sheet ? s.dimAfter : 0;
   // Every touch and every new message lights the screen up again.
   useEffect(() => {
     setDimmed(false);
@@ -129,41 +123,94 @@ function Main() {
     };
   }, [dimmed, s.dimLevel]);
 
-  const devices = (
-    <View style={styles.row}>
-      <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
-      <Device role="band" label="Opaska" onPress={setPicking} />
-      <Tile style={styles.chip} label="Ustawienia" onPress={() => setSettings(true)}>
-        <Text style={styles.chipText}>Ustawienia</Text>
-      </Tile>
-    </View>
+  const messageTile = message && (
+    <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
+      <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
+    </Tile>
   );
+  // The hour keeps the fingers apart: a miss between pause and stop changes nothing.
   const mainButtons = (
-    <View style={styles.row}>
+    <>
       {running ? (
         <MainButton
-          label="Pauza" color={colors.auto} low={low} busy={s.pending === 'pause'}
-          disabled={!canSteer} onPress={store.pause}
+          label="Pauza" color={colors.auto} busy={s.pending === 'pause'} disabled={!canSteer} onPress={store.pause}
         />
       ) : (
         <MainButton
-          label={s.paused ? 'Wznów' : 'Start'} color={colors.start} low={low} busy={s.pending === 'start'}
+          label={s.paused ? 'Wznów' : 'Start'} color={colors.start} busy={s.pending === 'start'}
           disabled={!connected || s.pending !== null} onPress={store.start}
         />
       )}
+      <Hour style={landscape ? styles.side : styles.hour} />
       {/* STOP waits only for its own answer, never for the one to another button. */}
       {(running || s.paused) && (
         <MainButton
-          label="Stop" color={colors.stop} low={low} busy={s.pending === 'stop'}
+          label="Stop" color={colors.stop} busy={s.pending === 'stop'}
           disabled={!connected || s.pending === 'stop'} onPress={store.stop}
         />
       )}
-    </View>
+    </>
+  );
+  const smallStats = low && !!message;
+  const time = (
+    <Time key={s.workout?.startedAt} low={smallStats} duration={s.workout?.duration ?? 0} start={s.clockStart} />
+  );
+  const distance = (
+    <Stat label="Km" low={smallStats} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
+  );
+  const kcal = <Stat label="Kalorie" low={smallStats} value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />;
+  const heart = <Stat label="Tętno" low={smallStats} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />;
+  const favorites = s.favorites.map((kmh, i) => {
+    const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
+    return (
+      <Tile
+        key={i} style={[styles.side, active && { backgroundColor: colors.text, borderColor: colors.text }]}
+        label={`Prędkość ${short(kmh)} km/h`} always selected={active}
+        disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
+      >
+        <Text
+          style={[styles.favoriteText, active && { color: colors.background }]} numberOfLines={1} adjustsFontSizeToFit
+        >
+          {short(kmh)}
+        </Text>
+      </Tile>
+    );
+  });
+  const adjust = (
+    <Adjust
+      label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
+      note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
+      reached={s.wanted === null || s.auto}
+      disabled={!canSteer} onChange={store.changeSpeed}
+    />
+  );
+  const auto = (
+    <Tile
+      style={[styles.chip, s.auto && { backgroundColor: colors.auto, borderColor: colors.auto }]}
+      label="Prędkość automatyczna z tętna" selected={s.auto}
+      disabled={!s.auto && (!connected || s.hr === null)} onPress={store.toggleAuto}
+    >
+      <Text style={[styles.chipText, s.auto && { color: colors.background }]}>AUTO</Text>
+      <Text style={[styles.chipNote, s.auto && { color: colors.background }]} numberOfLines={1} adjustsFontSizeToFit>
+        {s.auto ? `utrzymuję ${s.targetHr}` : s.hr === null ? 'wymaga tętna' : 'wyłączone'}
+      </Text>
+    </Tile>
+  );
+  const limits = (
+    <Text style={styles.stripText} numberOfLines={1} adjustsFontSizeToFit>
+      {`${landscape ? 'Cel' : 'AUTO: cel'} ${s.targetHr}, limit ${short(s.limit)}`}
+    </Text>
+  );
+  const settings = (
+    <Tile style={styles.chip} label="Ustawienia" onPress={() => setSheet('settings')}>
+      <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Ustawienia</Text>
+    </Tile>
   );
 
+  // Rows (columns on a phone on its side) of buttons and of measurements in turn, so that a miss rarely hits another button.
   return (
     <View
-      style={[styles.screen, insets, landscape && styles.landscape, flip]}
+      style={[styles.screen, insets, flip]}
       onStartShouldSetResponderCapture={() => {
         wakingTouch = dimmed;
         setTouches((n) => n + 1);
@@ -171,94 +218,88 @@ function Main() {
       }}
     >
       {/* New keys after a rotation: the native layout engine keeps stale sizes in views it has already measured. */}
-      <View key={`data-${landscape}`} style={[styles.part, grow && styles.side, landscape && styles.sideReversed]}>
-        {landscape ? devices : mainButtons}
-
-        {message && (
-          <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
-            <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
-          </Tile>
-        )}
-
-        <View style={[tall ? styles.part : styles.row, tall && styles.side]}>
+      {landscape ? (
+        <View key="landscape" style={styles.fill}>
+          {messageTile}
           <View style={[styles.row, styles.side]}>
-            <Time key={s.workout?.startedAt} size={size} duration={s.workout?.duration ?? 0} start={s.clockStart} />
-            <Stat label="Km" size={size} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
-          </View>
-          <View style={[styles.row, styles.side]}>
-            <Stat label="Kalorie" size={size} value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />
-            <Stat label="Tętno" size={size} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />
-          </View>
-        </View>
-      </View>
-
-      <View key={`controls-${landscape}`} style={[styles.part, !grow && styles.side]}>
-        {landscape && mainButtons}
-        <View style={[landscape ? styles.row : styles.part, !grow && styles.side]}>
-          {[0, 2].map((first) => (
-            <View key={first} style={[styles.row, grow ? { height: Math.round(height * 0.08) } : styles.side]}>
-              {s.favorites.slice(first, first + 2).map((kmh, i) => {
-                const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
-                return (
-                  <Tile
-                    key={i} style={[styles.favorite, active && { backgroundColor: colors.text }]}
-                    label={`Prędkość ${short(kmh)} km/h`} always selected={active}
-                    disabled={!canSteer} onPress={() => store.setSpeed(kmh)}
-                  >
-                    <Text style={[styles.favoriteText, active && { color: colors.background }]}>{short(kmh)}</Text>
-                  </Tile>
-                );
-              })}
+            <View style={styles.fill}>
+              <View style={styles.fill}>{mainButtons}</View>
+              <View style={[styles.tile, styles.strip, styles.bottomLow]}><Status role="treadmill" label="Bieżnia" /></View>
             </View>
-          ))}
+            <View style={[styles.fill, styles.wide]}>
+              {time}
+              {distance}
+              <View style={[styles.row, styles.bottomLow]}>{auto}</View>
+            </View>
+            <View style={[styles.fill, styles.narrow]}>
+              {favorites}
+              <View style={[styles.tile, styles.strip, styles.bottomLow]}><Status role="band" label="Opaska" /></View>
+            </View>
+            <View style={[styles.fill, styles.wide]}>
+              {kcal}
+              {heart}
+              <View style={[styles.row, styles.bottomLow]}>{settings}</View>
+            </View>
+            <View style={styles.fill}>
+              <View style={[styles.fill, styles.upwards]}>{adjust}</View>
+              <View style={[styles.tile, styles.strip, styles.bottomLow]}>{limits}</View>
+            </View>
+          </View>
         </View>
-        <Adjust
-          label="Prędkość" unit="km/h" value={decimal(s.wanted ?? s.speed)}
-          note={s.wanted === null ? undefined : `teraz ${decimal(s.speed)} km/h`}
-          reached={s.wanted === null || s.auto}
-          low={low} disabled={!canSteer} onChange={store.changeSpeed}
-        />
-
-        <Tile
-          style={[styles.action, low && styles.actionLow, s.auto && { backgroundColor: colors.auto }]}
-          label="Prędkość automatyczna z tętna" selected={s.auto}
-          disabled={!s.auto && (!connected || s.hr === null)} onPress={store.toggleAuto}
-        >
-          <Text style={[styles.actionText, s.auto && { color: colors.background }]}>
-            {s.auto ? `AUTO: utrzymuję ${s.targetHr}` : 'AUTO wyłączone'}
-          </Text>
-          <Text style={[styles.label, s.auto && { color: colors.background }]}>
-            {s.auto ? `Limit ${short(s.limit)} km/h`
-              : s.hr === null ? 'Wymaga tętna z opaski'
-              : `Cel ${s.targetHr} ud./min, limit ${short(s.limit)} km/h`}
-          </Text>
-        </Tile>
-
-        {!landscape && devices}
-      </View>
+      ) : (
+        <View key="portrait" style={styles.fill}>
+          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{mainButtons}</View>
+          {messageTile}
+          <View style={[styles.row, styles.side]}>
+            {time}
+            {distance}
+          </View>
+          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
+          <View style={[styles.row, styles.side]}>
+            {kcal}
+            {heart}
+          </View>
+          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{adjust}</View>
+          <View style={[styles.tile, styles.strip]}>
+            <Status role="treadmill" label="Bieżnia" />
+            <Status role="band" label="Opaska" />
+            {limits}
+          </View>
+          <View style={[styles.row, low ? styles.bottomLow : styles.bottom]}>
+            {auto}
+            <Tile style={styles.chip} label="Urządzenia" onPress={() => setSheet('devices')}>
+              <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Urządzenia</Text>
+            </Tile>
+            {settings}
+          </View>
+        </View>
+      )}
 
       {dimmed && s.dimLevel > 90 && <View style={[styles.dim, { opacity: 1 - (100 - s.dimLevel) / 10 }]} />}
-      {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
-      {settings && <Settings onClose={() => setSettings(false)} />}
+      {sheet === 'devices' && (
+        <Sheet title="Urządzenia" onClose={() => setSheet(null)}>
+          <Devices />
+        </Sheet>
+      )}
+      {sheet === 'settings' && <Settings onClose={() => setSheet(null)} />}
     </View>
   );
 }
 
-function MainButton({ label, color, low, busy, disabled, onPress }: {
+function MainButton({ label, color, busy, disabled, onPress }: {
   label: string;
   color: string;
-  low: boolean;
   busy: boolean;
   disabled: boolean;
   onPress: () => void;
 }) {
   return (
     <Tile
-      style={[styles.action, styles.main, low && styles.mainLow, !busy && { backgroundColor: color }]}
+      style={[styles.main, !busy && { backgroundColor: color, borderColor: color }]}
       label={label} always busy={busy} disabled={disabled} onPress={onPress}
     >
       {busy && <ActivityIndicator color={colors.text} />}
-      <Text style={[styles.mainText, busy && { color: colors.muted }]}>{label.toUpperCase()}</Text>
+      <Text style={[styles.mainText, busy && { color: colors.muted }]} numberOfLines={1} adjustsFontSizeToFit>{label.toUpperCase()}</Text>
     </Tile>
   );
 }
@@ -292,33 +333,66 @@ function Tile({ label, always, repeat, selected, busy, disabled, style, onPress,
         if (always || !wakingTouch) onPress();
         wakingTouch = false;
       }}
-      style={({ pressed }) => [styles.tile, style, pressed && styles.pressed, disabled && !busy && styles.disabled]}
+      style={({ pressed }) => [styles.tile, styles.button, style, pressed && styles.pressed, disabled && !busy && styles.disabled]}
     >
       {children}
     </Pressable>
   );
 }
 
-function Device({ role, label, onPress }: { role: Role; label: string; onPress: (role: Role) => void }) {
+/** What to show about a device, also when a connected band sends no heart rate. */
+function useLink(role: Role) {
   const { links, hr } = useStore();
   const link = links[role];
   const noPulse = role === 'band' && link === 'on' && hr === null;
-  const status = noPulse ? 'brak tętna' : { off: 'połącz', connecting: 'łączę…', on: 'połączono' }[link];
+  return {
+    link,
+    fine: link === 'on' && !noPulse,
+    status: noPulse ? 'brak tętna' : { off: 'połącz', connecting: 'łączę…', on: 'połączono' }[link],
+    color: noPulse ? colors.auto : link === 'on' ? colors.start : colors.muted,
+  };
+}
+
+/** Both devices, each with its own list to choose from. */
+function Devices() {
+  const [picking, setPicking] = useState<Role | null>(null);
   return (
-    <Tile style={styles.chip} label={`${label}: ${status}`} onPress={() => onPress(role)}>
+    <View style={styles.row}>
+      <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
+      <Device role="band" label="Opaska" onPress={setPicking} />
+      {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
+    </View>
+  );
+}
+
+function Device({ role, label, onPress }: { role: Role; label: string; onPress: (role: Role) => void }) {
+  const { link, status, color } = useLink(role);
+  return (
+    <Tile style={styles.device} label={`${label}: ${status}`} onPress={() => onPress(role)}>
       <Text style={styles.chipText}>{label}</Text>
       <View style={styles.busyRow}>
         {link === 'connecting' && <ActivityIndicator size="small" color={colors.muted} />}
-        <Text style={[styles.label, link === 'on' && { color: noPulse ? colors.auto : colors.start }]}>{status}</Text>
+        <Text style={[styles.label, { color }]}>{status}</Text>
       </View>
     </Tile>
   );
 }
 
-type Size = 'small' | 'tall' | 'big';
+/** Not a button, only the state. */
+function Status({ role, label }: { role: Role; label: string }) {
+  const { link, fine, status, color } = useLink(role);
+  return (
+    <View style={styles.status}>
+      <View style={[styles.statusDot, { backgroundColor: color }]} />
+      <Text style={styles.stripText} numberOfLines={1} adjustsFontSizeToFit>
+        {fine ? label : `${label}: ${link === 'off' ? 'brak' : status}`}
+      </Text>
+    </View>
+  );
+}
 
 /** The treadmill counts whole seconds. In between, this clock runs by itself, but stops soon after the packets do. */
-function Time({ duration, start, size }: { duration: number; start: number | null; size: Size }) {
+function Time({ duration, start, low }: { duration: number; start: number | null; low: boolean }) {
   const [shown, setShown] = useState(duration);
   useEffect(() => {
     if (start === null) {
@@ -333,71 +407,67 @@ function Time({ duration, start, size }: { duration: number; start: number | nul
     const timer = setInterval(update, 47);
     return () => clearInterval(timer);
   }, [duration, start]);
-  const hour = useHour();
   return (
-    <Stat label="Czas" note={size === 'small' ? undefined : hour} size={size} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+    <Stat label="Czas" low={low} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
   );
 }
 
 /** The status bar with the hour is hidden on a phone that lies on its side or stands upside down. */
-function useHour() {
+function Hour({ style }: { style: React.ComponentProps<typeof View>['style'] }) {
   const read = () => new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
   const [hour, setHour] = useState(read);
   useEffect(() => {
     const timer = setInterval(() => setHour(read()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return hour;
-}
-
-function Stat({ label, note, size, value, small, color = colors.text }: {
-  label: string;
-  /** Opposite the label. */
-  note?: string;
-  size: Size;
-  value: string;
-  small?: string;
-  color?: string;
-}) {
   return (
-    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}${note ? `, godzina ${note}` : ''}`}>
-      <View style={note ? styles.labelRow : null}>
-        <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-        {note && <Text style={styles.note}>{note}</Text>}
-      </View>
-      <View style={styles.statRow}>
-        <Text style={[styles.statValue, size !== 'small' && styles.statValueTall, size === 'big' && styles.statValueBig, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-        {small && size !== 'big' && <Text style={[styles.label, size === 'tall' ? styles.smallTall : styles.small]}>{small}</Text>}
-      </View>
-      {small && size === 'big' && <Text style={[styles.label, styles.smallBig]}>{small}</Text>}
+    <View style={[styles.tile, style]} accessible accessibilityLabel={`Godzina: ${hour}`}>
+      <Text style={styles.label}>Godzina</Text>
+      <Text style={styles.hourText} numberOfLines={1} adjustsFontSizeToFit>{hour}</Text>
     </View>
   );
 }
 
-function Adjust({ label, unit, value, note, reached, low, disabled, onChange }: {
+function Stat({ label, low, value, small, color = colors.text }: {
+  label: string;
+  low: boolean;
+  value: string;
+  /** Under the value, so that the value gets the whole width. */
+  small?: string;
+  color?: string;
+}) {
+  return (
+    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
+      <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+      <Text style={[styles.statValue, low && styles.statValueLow, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {small && <Text style={[styles.label, styles.statSmall]}>{small}</Text>}
+    </View>
+  );
+}
+
+function Adjust({ label, unit, value, note, reached, disabled, onChange }: {
   label: string;
   unit: string;
   value: string;
   note?: string;
   /** False until the belt gets to the speed shown. */
   reached: boolean;
-  low: boolean;
   disabled?: boolean;
   onChange: (direction: 1 | -1) => void;
 }) {
   return (
-    <View style={[styles.row, styles.adjust, low && styles.adjustLow]}>
-      <Tile always style={styles.step} label={`${label}: mniej`} disabled={disabled} onPress={() => onChange(-1)}>
+    <>
+      <Tile always style={styles.side} label={`${label}: mniej`} disabled={disabled} onPress={() => onChange(-1)}>
         <Text style={styles.stepText}>−</Text>
       </Tile>
       <View style={[styles.tile, styles.value]} accessible accessibilityLabel={`${label}: ${value} ${unit}`}>
         <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{note ?? `${label}, ${unit}`}</Text>
         <Text style={[styles.valueText, !reached && { color: colors.muted }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
       </View>
-      <Tile always style={styles.step} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
+      <Tile always style={styles.side} label={`${label}: więcej`} disabled={disabled} onPress={() => onChange(1)}>
         <Text style={styles.stepText}>+</Text>
       </Tile>
-    </View>
+    </>
   );
 }
 
@@ -616,6 +686,7 @@ function Settings({ onClose }: { onClose: () => void }) {
       <FlatList
         ListHeaderComponent={
           <View style={styles.settings}>
+            <Devices />
             <View style={styles.row}>
               <Setting
                 label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
@@ -706,8 +777,10 @@ const fonts = { medium: 'Oxanium-Medium', bold: 'Oxanium-Bold', extraBold: 'Oxan
 
 const colors = {
   background: '#0b0f1a',
-  tile: '#1a2233',
-  button: '#2d3956',
+  // Measurements are dark and flat, buttons lighter with an edge.
+  tile: '#121826',
+  button: '#33415f',
+  edge: '#52648d',
   text: '#ffffff',
   muted: '#a9b4c8',
   // Pastel color of each measurement, the same on the main screen and in the history.
@@ -722,37 +795,42 @@ const colors = {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 10, gap: 10 },
-  landscape: { flexDirection: 'row' },
   flip: { transform: [{ rotate: '180deg' }] },
-  part: { gap: 10 },
   side: { flex: 1 },
-  // On its side the measurements come first, the devices and settings under them.
-  sideReversed: { flex: 1, flexDirection: 'column-reverse' },
+  wide: { flex: 1.7 },
+  narrow: { flex: 0.85 },
+  // Plus over minus.
+  upwards: { flexDirection: 'column-reverse' },
   dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000', pointerEvents: 'none' },
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
   tile: { backgroundColor: colors.tile, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  button: { backgroundColor: colors.button, borderWidth: 1.5, borderColor: colors.edge },
   pressed: { opacity: 0.6 },
   disabled: { opacity: 0.35 },
-  chip: { flex: 1, minHeight: 52, padding: 6 },
+  controls: { height: 88 },
+  controlsLow: { height: 72 },
+  bottom: { height: 56 },
+  bottomLow: { height: 46 },
+  chip: { flex: 1, paddingHorizontal: 6 },
+  chipNote: { color: colors.muted, fontSize: 13, lineHeight: 16, fontFamily: fonts.medium },
+  device: { flex: 1, minHeight: 64, padding: 8 },
+  strip: { flexDirection: 'row', height: 28, gap: 14, paddingHorizontal: 8, borderRadius: 12 },
+  stripText: { flexShrink: 1, color: colors.muted, fontSize: 13, fontFamily: fonts.medium },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  statusDot: { width: 9, height: 9, borderRadius: 4.5 },
+  hour: { width: 96 },
+  hourText: { color: colors.muted, fontSize: 30, lineHeight: 34, fontFamily: fonts.bold },
   chipText: { color: colors.text, fontSize: 17, fontFamily: fonts.bold },
   label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
-  note: { color: colors.muted, fontSize: 24, lineHeight: 26, fontFamily: fonts.bold },
-  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', paddingHorizontal: 12 },
-  message: { backgroundColor: colors.auto, padding: 12 },
+  message: { backgroundColor: colors.auto, borderColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
   stat: { flex: 1, paddingVertical: 6, paddingHorizontal: 2 },
-  statRow: { flexDirection: 'row', alignItems: 'baseline', maxWidth: '100%' },
-  small: { fontSize: 11 },
-  smallTall: { fontSize: 18 },
-  statValue: { flexShrink: 1, fontSize: 28, fontFamily: fonts.bold },
-  statValueTall: { fontSize: 54, lineHeight: 56 },
-  statValueBig: { fontSize: 67, lineHeight: 70 },
-  // Under the clock, so that it gets the whole width.
-  smallBig: { position: 'absolute', right: 14, bottom: 5, fontSize: 18 },
-  favorite: { flex: 1, minHeight: 60 },
-  favoriteText: { color: colors.text, fontSize: 60, lineHeight: 60, fontFamily: fonts.extraBold },
+  statValue: { fontSize: 67, lineHeight: 70, fontFamily: fonts.bold },
+  statValueLow: { fontSize: 44, lineHeight: 46 },
+  statSmall: { position: 'absolute', right: 14, bottom: 5, fontSize: 18 },
+  favoriteText: { color: colors.text, fontSize: 50, lineHeight: 56, fontFamily: fonts.extraBold },
   setting: { flex: 1, padding: 10, gap: 6 },
   settingRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
   settingStep: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.button },
@@ -761,18 +839,14 @@ const styles = StyleSheet.create({
   settingValue: { flex: 1, textAlign: 'center', fontSize: 26, fontFamily: fonts.bold },
   settings: { gap: 10, marginBottom: 10 },
   section: { color: colors.text, fontSize: 20, fontFamily: fonts.bold, marginTop: 14 },
-  adjust: { height: 88 },
-  adjustLow: { height: 76 },
-  step: { flex: 1 },
   stepText: { color: colors.text, fontSize: 56, lineHeight: 62, fontFamily: fonts.medium },
-  value: { flex: 1.3 },
+  value: { flex: 1, paddingHorizontal: 4 },
   valueText: { color: colors.speed, fontSize: 52, lineHeight: 56, fontFamily: fonts.extraBold },
   action: { minHeight: 64, padding: 8 },
   actionLow: { minHeight: 52, padding: 4 },
-  mainLow: { minHeight: 64 },
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
-  main: { flex: 1, minHeight: 84, flexDirection: 'row', gap: 10 },
-  mainText: { color: colors.background, fontSize: 30, fontFamily: fonts.extraBold },
+  main: { flex: 1, paddingHorizontal: 4, gap: 4 },
+  mainText: { color: colors.background, fontSize: 26, fontFamily: fonts.extraBold },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bubble: {
     width: 24, height: 18, borderRadius: 6, backgroundColor: colors.text,

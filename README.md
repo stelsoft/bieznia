@@ -2,13 +2,13 @@
 
 Aplikacja na iOS i Androida (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS.
 
-| Ulubione prędkości | AUTO | Ustawienia |
+| Trening | AUTO | Ustawienia |
 |---|---|---|
 | <img src="docs/predkosci.png" width="240" alt="Kafle 3, 4, 5 i 6 km/h, wybrane 5"> | <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 120"> | <img src="docs/ustawienia.png" width="240" alt="Cel tętna, limit AUTO i ulubione prędkości"> |
 
 | Pauza | Brak tętna |
 |---|---|
-| <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Kafel opaski pokazuje brak tętna, AUTO wyłączone"> |
+| <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Pasek stanu pokazuje brak tętna, AUTO niedostępne"> |
 
 Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
@@ -18,7 +18,7 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
 - Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
 - Trening na ekranie blokady: Live Activity w iPhonie (iOS 16.4 lub nowszy, także Dynamic Island), powiadomienie w Androidzie. W iPhonie pojawia się, gdy aplikacja jest otwarta przy starcie taśmy.
-- Układ pionowy i poziomy.
+- Układ pionowy i poziomy. Przyciski (jaśniejsze, z obwódką) są rozdzielone odczytami, żeby trudniej było nacisnąć nie ten.
 
 AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tętna, po pauzie lub zatrzymaniu taśmy i po utracie połączenia z bieżnią. Taśma zachowuje wtedy ostatnią prędkość. Aplikacja nie zastępuje klucza bezpieczeństwa.
 
