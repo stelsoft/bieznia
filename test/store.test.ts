@@ -5,9 +5,13 @@ import test, { beforeEach, mock } from 'node:test';
 // store.ts runs here against a fake treadmill, with the native modules replaced.
 type Handler = (event: unknown) => void;
 const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false };
-Object.assign(globalThis, { ble });
+type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
+const lockScreen: Shown[] = [];
+Object.assign(globalThis, { ble, lockScreen });
 
 const STUBS: Record<string, string> = {
+  expo: `export const requireOptionalNativeModule = () => ({
+    show(readings) { lockScreen.push(readings); }, end() { lockScreen.push(null); } });`,
   react: 'export const useSyncExternalStore = (_, get) => get();',
   'react-native': `
     export const AppState = { addEventListener() {} };
@@ -395,4 +399,48 @@ test('the start speed is repeated until the belt follows, and only while nothing
   answer(HALT, OK);
   belt(0);
   clock.mock.restore();
+});
+
+test('the lock screen gets the workout, with a clock that runs and stops by itself', async () => {
+  let time = Date.now() + 86_400_000; // after all the earlier tests
+  const at = mock.method(Date, 'now', () => time);
+  const packet = (kmh: number, elapsed: number) =>
+    receive('2acd', [0, 4, (kmh * 100) & 0xff, (kmh * 100) >> 8, elapsed & 0xff, elapsed >> 8]);
+  try {
+    lockScreen.length = 0;
+    packet(3, 100);
+    const first = lockScreen.at(-1)!;
+    assert.equal(first.speed, '3,0');
+    assert.equal(first.stopped, null);
+    for (let s = 1; s <= 6; s++) {
+      time += 1000 + (s % 2 ? 200 : -200); // packets never come evenly
+      packet(3, 100 + s);
+    }
+    const updates = lockScreen.filter(Boolean).length; // the end of the workout of the earlier tests is a null
+    assert.ok(updates >= 3 && updates <= 4, `${updates} updates in 6 s`);
+    assert.equal(lockScreen.at(-1)!.start, first.start);
+
+    for (let s = 0; s < 5; s++) {
+      time += 1000;
+      packet(0, 106);
+    }
+    const { start, stopped } = lockScreen.at(-1)!;
+    assert.equal(start, first.start);
+    assert.equal(stopped! - start, store.useStore().workout!.duration * 1000);
+
+    time += 3000;
+    packet(3, 107);
+    assert.equal(lockScreen.at(-1)!.stopped, null);
+    ble.on.onDisconnectPeripheral({ peripheral: 'T' });
+    assert.notEqual(lockScreen.at(-1)!.stopped, null, 'the clock stops with the connection');
+
+    await flush();
+    packet(3, 108);
+    store.stop();
+    answer(HALT, OK);
+    packet(0, 108);
+    assert.equal(lockScreen.at(-1), null);
+  } finally {
+    at.mock.restore();
+  }
 });

@@ -1,5 +1,7 @@
 import * as Sentry from '@sentry/react-native';
 import Service from 'react-native-background-actions';
+import { clock, decimal } from './format';
+import type { Workout } from './training';
 
 let on = false;
 
@@ -20,4 +22,15 @@ export async function keepAlive(active: boolean) {
     if (active) on = false;
     Sentry.logger.warn('background service', { active, cause: String(e) });
   }
+}
+
+/** The notification of the service shows the workout, also on the lock screen. */
+export function showWorkout(workout: Workout, _clockStart: number | null, speed: number, hr: number | null) {
+  if (!Service.isRunning()) return;
+  Service.updateNotification({
+    taskTitle: `${clock(workout.duration)}  ·  ${decimal(speed)} km/h`,
+    taskDesc: [
+      `${decimal(workout.distance / 1000, 2)} km`, `${decimal(workout.kcal)} kcal`, ...(hr === null ? [] : [`tętno ${hr}`]),
+    ].join('  ·  '),
+  }).catch(() => {}); // The service has just stopped.
 }

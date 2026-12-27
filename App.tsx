@@ -12,18 +12,10 @@ import {
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
+import { clock, decimal, short } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
-
-const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
-const short = (value: number) => String(value).replace('.', ',');
-const clock = (seconds: number) => {
-  const s = Math.floor(seconds);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const minutes = `${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
-  return s >= 3600 ? `${Math.floor(s / 3600)}:${minutes}` : minutes;
-};
 
 const BLUETOOTH: Partial<Record<BleState, string>> = {
   [BleState.Off]: 'Bluetooth jest wyłączony. Włącz go w Ustawieniach.',

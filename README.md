@@ -17,6 +17,7 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 - Dystans co 0,01 km: między skokami licznika bieżni (np. co 0,1 km) aplikacja liczy go z prędkości. Tak samo dziesiąte części kalorii i milisekundy to wyliczenie między odczytami bieżni.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
 - Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
+- Trening na ekranie blokady: Live Activity w iPhonie (iOS 16.4 lub nowszy, także Dynamic Island), powiadomienie w Androidzie. W iPhonie pojawia się, gdy aplikacja jest otwarta przy starcie taśmy.
 - Układ pionowy i poziomy.
 
 AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tętna, po pauzie lub zatrzymaniu taśmy i po utracie połączenia z bieżnią. Taśma zachowuje wtedy ostatnią prędkość. Aplikacja nie zastępuje klucza bezpieczeństwa.
@@ -33,7 +34,7 @@ Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.
 | Płatne konto Apple Developer | `npx eas-cli@latest build -p ios --profile development` | `npx eas-cli@latest build -p ios --profile preview` |
 | Darmowe Apple ID, bez Maca | `gh workflow run iOS -f configuration=Debug` | `gh workflow run iOS -f configuration=Release` |
 
-Workflow tworzy niepodpisany plik IPA (`gh run download`). Podpisz go i zainstaluj programem Sideloadly lub AltStore. Z darmowym Apple ID podpis wygasa po 7 dniach.
+Workflow tworzy niepodpisany plik IPA (`gh run download`). Podpisz go i zainstaluj programem Sideloadly lub AltStore, razem z rozszerzeniem (app extension), bez którego nie ma treningu na ekranie blokady. Z darmowym Apple ID podpis wygasa po 7 dniach.
 
 Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelopera, uruchom na komputerze `npm install` i `npm start`, po czym w tej samej sieci Wi-Fi zeskanuj kod QR aparatem.
 
@@ -43,7 +44,7 @@ Android 7 lub nowszy. `gh workflow run Android` tworzy plik APK (`gh run downloa
 
 APK jest podpisany publicznym kluczem testowym z szablonu Expo, więc nie nadaje się do Google Play. Instaluj tylko pliki z własnego repo.
 
-Podczas treningu powiadomienie „Trening trwa” utrzymuje aplikację aktywną także przy zgaszonym ekranie i w tle. Jeśli telefon mimo to ją zatrzymuje (np. Xiaomi), ustaw w informacjach o aplikacji Bateria > Bez ograniczeń.
+Podczas treningu powiadomienie z czasem, prędkością i tętnem utrzymuje aplikację aktywną także przy zgaszonym ekranie i w tle. Jeśli telefon mimo to ją zatrzymuje (np. Xiaomi), ustaw w informacjach o aplikacji Bateria > Bez ograniczeń.
 
 Z podłączonym telefonem i Android SDK: `npm run android`.
 
@@ -51,7 +52,7 @@ Z podłączonym telefonem i Android SDK: `npm run android`.
 
 `gh workflow run Update` wysyła kod JavaScript na `https://bieznia.stelsoft.pl/app`. Aplikacja pobiera go przy uruchomieniu i włącza przy następnym. Od razu wczytuje go Ustawienia > Aktualizacja. Workflow iOS i Android uruchomione na `main` publikują go same, przed budowaniem.
 
-Aktualizacja trafia tylko do aplikacji z tą samą częścią natywną (`app.config.js`). Po zmianie paczek npm, `app.json` lub `plugins/` trzeba zainstalować nowy plik IPA lub APK.
+Aktualizacja trafia tylko do aplikacji z tą samą częścią natywną (`app.config.js`). Po zmianie paczek npm, `app.json`, `plugins/`, `modules/` lub `targets/` trzeba zainstalować nowy plik IPA lub APK.
 
 Workflow używa sekretów `FTP_USERNAME`, `FTP_PASSWORD` i `UPDATES_PRIVATE_KEY`. Aplikacja odrzuca pliki bez podpisu zgodnego z `certs/updates-certificate.pem`. Po zgubieniu klucza trzeba utworzyć nową parę (`npx expo-updates codesigning:generate`) i zainstalować aplikację od nowa.
 
@@ -73,6 +74,7 @@ Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`:
 - `src/training.ts`: regulator prędkości i liczenie treningu
 - `src/store.ts`: połączenia, polecenia, stan
 - `src/sentry.ts`: konfiguracja Sentry
-- `src/background.android.ts`: usługa Androida na czas treningu
+- `src/background.android.ts`: usługa Androida na czas treningu i jej powiadomienie
+- `src/background.ts`, `modules/live-workout`, `targets/workout`: trening na ekranie blokady iPhone'a
 - `src/storage.ts`: ustawienia i treningi na dysku
 - `App.tsx`: interfejs

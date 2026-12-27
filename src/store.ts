@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
-import { keepAlive } from './background';
+import { keepAlive, showWorkout } from './background';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
@@ -197,6 +197,8 @@ function linkLost(role: Role) {
   if (state.auto) stopAuto('Utracono połączenie z bieżnią. Prędkość automatyczna wyłączona.');
   offsets = [];
   set({ speed: 0, wanted: null, pending: null, starting: false, clockStart: null });
+  // iOS may put the app to sleep now, and the clock on the lock screen would go on without the treadmill.
+  if (state.workout) showWorkout(state.workout, null, 0, state.hr);
 }
 
 export function scan() {
@@ -465,6 +467,7 @@ let lastPacketAt = 0;
 let lastMovingAt = 0;
 let savedAt = 0;
 let offsets: number[] = [];
+let shownAt = 0;
 let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
 function onTreadmillData(bytes: number[]) {
@@ -529,6 +532,10 @@ function onTreadmillData(bytes: number[]) {
     }
     offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
     set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });
+    if (now - shownAt >= 2000) {
+      shownAt = now;
+      showWorkout(next, state.clockStart, speed, state.hr);
+    }
     if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
   }
   if (state.auto) runAuto(now);
