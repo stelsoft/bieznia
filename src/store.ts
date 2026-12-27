@@ -169,7 +169,9 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
       .then(ftms.parseSpeedRange, () => ftms.DEFAULT_RANGE);
     if (stale()) return;
     set({ range });
-    Sentry.logger.info('treadmill: set up', { model: device.name, ...range });
+    // Shows whether the treadmill speaks the FitShow protocol (fff0) as well.
+    const characteristics = info.characteristics.map((c) => `${c.service}/${c.characteristic}`).join(', ');
+    Sentry.logger.info('treadmill: set up', { model: device.name, characteristics, ...range });
     await BleManager.startNotification(device.id, ftms.FTMS, ftms.TREADMILL_DATA);
     await BleManager.startNotification(device.id, ftms.FTMS, ftms.CONTROL_POINT);
   }
