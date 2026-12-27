@@ -221,57 +221,59 @@ function Main() {
       {landscape ? (
         <View key="landscape" style={styles.fill}>
           {messageTile}
-          <View style={[styles.row, styles.side]}>
+          {/* From the right: the main buttons are under the right thumb. */}
+          <View style={[styles.row, styles.side, styles.fromRight]}>
             <View style={styles.fill}>
               <View style={styles.fill}>{mainButtons}</View>
-              <View style={[styles.tile, styles.strip, styles.bottomLow]}><Status role="treadmill" label="Bieżnia" /></View>
+              <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="treadmill" label="Bieżnia" /></View>
             </View>
             <View style={[styles.fill, styles.wide]}>
               {time}
               {distance}
-              <View style={[styles.row, styles.bottomLow]}>{auto}</View>
+              <View style={[styles.row, styles.menuLow]}>{auto}</View>
             </View>
             <View style={[styles.fill, styles.narrow]}>
               {favorites}
-              <View style={[styles.tile, styles.strip, styles.bottomLow]}><Status role="band" label="Opaska" /></View>
+              <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
             </View>
             <View style={[styles.fill, styles.wide]}>
               {kcal}
               {heart}
-              <View style={[styles.row, styles.bottomLow]}>{settings}</View>
+              <View style={[styles.row, styles.menuLow]}>{settings}</View>
             </View>
             <View style={styles.fill}>
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
-              <View style={[styles.tile, styles.strip, styles.bottomLow]}>{limits}</View>
+              <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>
             </View>
           </View>
         </View>
       ) : (
         <View key="portrait" style={styles.fill}>
-          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{mainButtons}</View>
-          {messageTile}
-          <View style={[styles.row, styles.side]}>
-            {time}
-            {distance}
-          </View>
-          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
-          <View style={[styles.row, styles.side]}>
-            {kcal}
-            {heart}
-          </View>
-          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{adjust}</View>
-          <View style={[styles.tile, styles.strip]}>
-            <Status role="treadmill" label="Bieżnia" />
-            <Status role="band" label="Opaska" />
-            {limits}
-          </View>
-          <View style={[styles.row, low ? styles.bottomLow : styles.bottom]}>
+          <View style={[styles.row, low ? styles.menuLow : styles.menu]}>
             {auto}
             <Tile style={styles.chip} label="Urządzenia" onPress={() => setSheet('devices')}>
               <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Urządzenia</Text>
             </Tile>
             {settings}
           </View>
+          {messageTile}
+          <View style={[styles.row, styles.side]}>
+            {time}
+            {distance}
+          </View>
+          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{adjust}</View>
+          <View style={[styles.row, styles.side]}>
+            {kcal}
+            {heart}
+          </View>
+          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
+          <View style={[styles.tile, styles.strip]}>
+            <Status role="treadmill" label="Bieżnia" />
+            <Status role="band" label="Opaska" />
+            {limits}
+          </View>
+          {/* At the bottom, where the thumb of either hand gets to. */}
+          <View style={[styles.row, low ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
         </View>
       )}
 
@@ -801,6 +803,7 @@ const styles = StyleSheet.create({
   side: { flex: 1 },
   wide: { flex: 1.7 },
   narrow: { flex: 0.85 },
+  fromRight: { flexDirection: 'row-reverse' },
   // Plus over minus.
   upwards: { flexDirection: 'column-reverse' },
   dim: { ...StyleSheet.absoluteFill, backgroundColor: '#000000', pointerEvents: 'none' },
@@ -813,8 +816,9 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.35 },
   controls: { height: 88 },
   controlsLow: { height: 72 },
-  bottom: { height: 56 },
-  bottomLow: { height: 46 },
+  mainRow: { height: 104 },
+  menu: { height: 56 },
+  menuLow: { height: 46 },
   chip: { flex: 1, paddingHorizontal: 6 },
   chipNote: { color: colors.muted, fontSize: 13, lineHeight: 16, fontFamily: fonts.medium },
   device: { flex: 1, minHeight: 64, padding: 8 },
