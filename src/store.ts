@@ -7,7 +7,7 @@ import { keepAlive, showWorkout } from './background';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
-  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_STAGE, movedLength, newWorkout, nextAutoSpeed,
+  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedGoal, movedLength, newWorkout, nextAutoSpeed,
   nextMark, progress, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
 } from './training';
 
@@ -46,7 +46,7 @@ type State = Settings & {
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3, startSpeed: 0,
-  keepAwake: true, dimAfter: 0, dimLevel: 70, plans: [],
+  keepAwake: true, dimAfter: 0, dimLevel: 70, goals: FIRST_GOALS, plans: [],
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -76,9 +76,13 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, plans } = state;
+  const {
+    devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans,
+  } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, plans });
+    saveSettings({
+      devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans,
+    });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -427,6 +431,9 @@ export const changeDimLevel = (direction: 1 | -1) =>
   setSettings({ dimLevel: neighbour(DIM_LEVEL, state.dimLevel, direction) });
 
 // ---- Goal ----
+
+export const changeGoal = (kind: Goal['kind'], direction: 1 | -1) =>
+  setSettings({ goals: { ...state.goals, [kind]: movedGoal({ kind, value: state.goals[kind] }, direction).value } });
 
 export const addPlan = () => setSettings({
   plans: [...state.plans, { name: `Trening ${state.plans.length + 1}`, rounds: 1, stages: [FIRST_STAGE] }],

@@ -19,7 +19,7 @@ import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
 import {
-  FIRST_GOALS, FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, movedGoal, progress, stageResults, WARNING,
+  FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, progress, stageResults, WARNING,
   type Goal, type Plan, type Stage,
 } from './src/training';
 
@@ -713,9 +713,7 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
 
 /** A saved training or a value for this one workout. */
 function GoalSheet({ onClose }: { onClose: () => void }) {
-  const { goal, plan, plans } = useStore();
-  // Kept here, because a rotation mounts the content of the sheet again.
-  const [values, setValues] = useState(goal ? { ...FIRST_GOALS, [goal.kind]: goal.value } : FIRST_GOALS);
+  const { goal, goals, plan, plans } = useStore();
   const choose = (next: Goal | null, nextPlan?: Plan) => {
     store.setGoal(next, nextPlan);
     onClose();
@@ -728,20 +726,15 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
             <Text style={styles.actionText}>Bez celu</Text>
           </Tile>
         )}
-        <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
-        {plans.map((item, i) => <PlanTile key={i} plan={item} onPress={() => choose(null, item)} />)}
-        {!plans.length && <Text style={styles.hint}>Treningi z etapami dodasz w ustawieniach.</Text>}
         <Text style={styles.section} accessibilityRole="header">Tylko na ten raz</Text>
         {GOAL_KINDS.map((kind) => {
-          const own = { kind, value: values[kind] };
+          const own = { kind, value: goals[kind] };
           return (
             <View key={kind} style={styles.row}>
               <Setting
                 label={GOALS[kind].label} unit={GOALS[kind].unit} value={GOALS[kind].text(own.value)}
                 color={GOAL_COLORS[kind]}
-                onChange={(direction) => setValues((was) => ({
-                  ...was, [kind]: movedGoal({ kind, value: was[kind] }, direction).value,
-                }))}
+                onChange={(direction) => store.changeGoal(kind, direction)}
               />
               <Tile style={styles.pick} label={`Ustaw cel ${goalText(own)}`} onPress={() => choose(own)}>
                 <Text style={styles.chipText}>Ustaw</Text>
@@ -749,6 +742,9 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
             </View>
           );
         })}
+        <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
+        {plans.map((item, i) => <PlanTile key={i} plan={item} onPress={() => choose(null, item)} />)}
+        {!plans.length && <Text style={styles.hint}>Treningi z etapami dodasz w ustawieniach.</Text>}
       </ScrollView>
     </Sheet>
   );

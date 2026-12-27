@@ -9,7 +9,8 @@ const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWri
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
-Object.assign(globalThis, { ble, lockScreen, sounds });
+const files = { settings: '' };
+Object.assign(globalThis, { ble, lockScreen, sounds, files });
 
 const STUBS: Record<string, string> = {
   './alert': "export const playSound = async (name) => { sounds.push(name); };",
@@ -31,7 +32,7 @@ const STUBS: Record<string, string> = {
     export class File {
       exists = true;
       textSync() { return '{"devices":{"treadmill":{"id":"T","name":"T"}}}'; }
-      writeSync() {}
+      writeSync(text) { files.settings = text; }
     }`,
   'react-native-ble-manager': `
     export const BleState = { Unknown: 'unknown', On: 'on' };
@@ -703,6 +704,12 @@ test('stages wait for START in the app', () => {
   assert.equal(store.useStore().workout!.plan, plan);
   assert.deepEqual(speeds(), [5]);
   end();
+});
+
+test('the last values of a goal are kept', () => {
+  store.changeGoal('duration', 1);
+  store.changeGoal('distance', -1);
+  assert.deepEqual(JSON.parse(files.settings).goals, { duration: 960, distance: 900, kcal: 100 });
 });
 
 test('trainings can be added, changed and removed', () => {

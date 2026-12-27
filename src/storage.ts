@@ -1,5 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
-import type { KcalStep, Plan, Workout } from './training';
+import type { Goal, KcalStep, Plan, Workout } from './training';
 
 export type SavedDevice = { id: string; name: string; /** How this treadmill counts calories. */ kcalSteps?: KcalStep[] };
 export type Settings = {
@@ -17,6 +17,8 @@ export type Settings = {
   dimAfter: number;
   /** By how much the phone brightness goes down, %. */
   dimLevel: number;
+  /** Last values of a goal for one workout. */
+  goals: Record<Goal['kind'], number>;
   plans: Plan[];
 };
 
