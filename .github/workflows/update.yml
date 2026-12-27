@@ -3,7 +3,7 @@ name: Update
 # Phones accept it only when nothing native has changed since their build, see app.config.js.
 on:
   workflow_dispatch:
-  # The iOS and Android builds publish the update first.
+  # Build publishes the update too.
   workflow_call:
 
 permissions:

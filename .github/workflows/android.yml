@@ -1,20 +1,13 @@
 name: Android
 on:
-  workflow_dispatch:
+  # Started by build.yml.
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  # Phones get the same code first. A refused FTP connection fails the run, but not the build.
-  update:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/update.yml
-    secrets: inherit
-
   apk:
-    needs: update
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -44,7 +37,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           CCACHE_COMPILERCHECK: content
-        run: ./gradlew assembleRelease --build-cache --console=plain -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        run: ./gradlew assembleRelease --build-cache --console=plain -PreactNativeArchitectures=arm64-v8a
         working-directory: android
       # The Gradle daemon would still write to the cache while it is being saved.
       - run: ./gradlew --stop

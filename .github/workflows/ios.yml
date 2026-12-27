@@ -1,26 +1,17 @@
 name: iOS
 on:
-  workflow_dispatch:
+  # Started by build.yml.
+  workflow_call:
     inputs:
       configuration:
-        description: Debug łączy się z Metro na komputerze, Release działa samodzielnie
-        type: choice
-        options: [Debug, Release]
-        default: Debug
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  # Phones get the same code first. A refused FTP connection fails the run, but not the build.
-  update:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/update.yml
-    secrets: inherit
-
   ipa:
-    needs: update
-    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -52,7 +43,8 @@ jobs:
           set -o pipefail;
           xcodebuild -workspace ios/Bieznia.xcworkspace -scheme Bieznia -configuration "$CONFIGURATION"
           -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build
-          COMPILATION_CACHE_ENABLE_CACHING=YES CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log | grep -E 'error:|warning: unre|BUILD' || (tail -80 xcodebuild.log; exit 1)
+          COMPILATION_CACHE_ENABLE_CACHING=YES CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary | tee xcodebuild.log | grep -E 'error:|warning: unre|BUILD' || (tail -80 xcodebuild.log; exit 1)
+      - run: sed -n '/Build Timing Summary/,$p' xcodebuild.log
       - run: |
           mkdir Payload
           cp -R "build/Build/Products/$CONFIGURATION-iphoneos/Bieznia.app" Payload/

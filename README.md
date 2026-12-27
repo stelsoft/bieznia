@@ -38,7 +38,7 @@ Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.
 |---|---|---|
 | Mac z Xcode | `npx expo run:ios --device` | `npx expo run:ios --device --configuration Release` |
 | Płatne konto Apple Developer | `npx eas-cli@latest build -p ios --profile development` | `npx eas-cli@latest build -p ios --profile preview` |
-| Darmowe Apple ID, bez Maca | `gh workflow run iOS -f configuration=Debug` | `gh workflow run iOS -f configuration=Release` |
+| Darmowe Apple ID, bez Maca | `gh workflow run Build -f platform=ios -f configuration=Debug` | `gh workflow run Build -f platform=ios` |
 
 Workflow tworzy niepodpisany plik IPA (`gh run download`). Podpisz go i zainstaluj programem Sideloadly lub AltStore, razem z rozszerzeniem (app extension), bez którego nie ma treningu na ekranie blokady. Z darmowym Apple ID podpis wygasa po 7 dniach.
 
@@ -46,7 +46,7 @@ Wersja dev: włącz w iPhonie Ustawienia > Prywatność i ochrona > Tryb dewelop
 
 ## Instalacja na Androidzie
 
-Android 7 lub nowszy. `gh workflow run Android` tworzy plik APK (`gh run download`). Otwórz go w telefonie i zezwól na instalację z tego źródła. Przy pierwszym uruchomieniu zezwól na urządzenia w pobliżu, a na Androidzie 11 i starszym na lokalizację, bo system wymaga jej do wyszukiwania Bluetooth.
+Android 7 lub nowszy, telefon 64-bitowy. `gh workflow run Build -f platform=android` tworzy plik APK (`gh run download`). Otwórz go w telefonie i zezwól na instalację z tego źródła. Przy pierwszym uruchomieniu zezwól na urządzenia w pobliżu, a na Androidzie 11 i starszym na lokalizację, bo system wymaga jej do wyszukiwania Bluetooth.
 
 APK jest podpisany publicznym kluczem testowym z szablonu Expo, więc nie nadaje się do Google Play. Instaluj tylko pliki z własnego repo.
 
@@ -56,7 +56,7 @@ Z podłączonym telefonem i Android SDK: `npm run android`.
 
 ## Aktualizacje bez instalowania
 
-`gh workflow run Update` wysyła kod JavaScript na `https://bieznia.stelsoft.pl/app`. Aplikacja pobiera go przy uruchomieniu i włącza przy następnym. Od razu wczytuje go Ustawienia > Aktualizacja. Workflow iOS i Android uruchomione na `main` publikują go same, przed budowaniem.
+`gh workflow run Update` wysyła kod JavaScript na `https://bieznia.stelsoft.pl/app`. Aplikacja pobiera go przy uruchomieniu i włącza przy następnym. Od razu wczytuje go Ustawienia > Aktualizacja. Workflow Build uruchomiony na `main` publikuje go sam, równolegle z budowaniem. Bez `-f platform` buduje obie wersje.
 
 Aktualizacja trafia tylko do aplikacji z tą samą częścią natywną (`app.config.js`). Po zmianie paczek npm, `app.json`, `plugins/`, `modules/` lub `targets/` trzeba zainstalować nowy plik IPA lub APK.
 

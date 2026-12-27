@@ -1,0 +1,35 @@
+name: Build
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [all, ios, android]
+        default: all
+      configuration:
+        description: Tylko iOS. Debug łączy się z Metro na komputerze, Release działa samodzielnie
+        type: choice
+        options: [Release, Debug]
+        default: Release
+
+permissions:
+  contents: read
+
+jobs:
+  # Phones get the same code without a new file. Next to the builds, so a refused FTP connection can be repeated alone.
+  update:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/update.yml
+    secrets: inherit
+
+  ios:
+    if: inputs.platform != 'android'
+    uses: ./.github/workflows/ios.yml
+    with:
+      configuration: ${{ inputs.configuration }}
+    secrets: inherit
+
+  android:
+    if: inputs.platform != 'ios'
+    uses: ./.github/workflows/android.yml
+    secrets: inherit
