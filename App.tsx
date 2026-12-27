@@ -7,7 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  ActivityIndicator, Animated, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -79,7 +79,8 @@ export default function App() {
 
 function Main() {
   const s = useStore();
-  const [sheet, setSheet] = useState<'devices' | 'settings' | 'goal' | null>(null);
+  const [sheet, setSheet] = useState<Role | 'settings' | 'goal' | null>(null);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const { flip, top, bottom, left, right } = useFlip();
@@ -104,7 +105,7 @@ function Main() {
 
   const [dimmed, setDimmed] = useState(false);
   const [touches, setTouches] = useState(0);
-  const dimAfter = s.keepAwake && !sheet ? s.dimAfter : 0;
+  const dimAfter = s.keepAwake && !sheet && !devicesOpen ? s.dimAfter : 0;
   // Every touch, every new message, the goal reached and each change of a stage light the screen up again.
   useEffect(() => {
     setDimmed(false);
@@ -131,6 +132,10 @@ function Main() {
     };
   }, [dimmed, s.dimLevel]);
 
+  // The unfolded buttons would cover the message and the clock.
+  useEffect(() => {
+    if (message || running) setDevicesOpen(false);
+  }, [message, running]);
   const messageTile = message && (
     <Tile style={styles.message} label={`${message} Dotknij, aby zamknąć`} onPress={store.dismissMessage}>
       <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
@@ -287,8 +292,13 @@ function Main() {
           {now ? <StagePanel low={low} /> : (
             <View style={[styles.row, low ? styles.menuLow : styles.menu]}>
               {auto}
-              <Tile style={styles.chip} label="Urządzenia" onPress={() => setSheet('devices')}>
-                <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Urządzenia</Text>
+              <Tile
+                style={[styles.chip, devicesOpen && styles.raised]} label={devicesOpen ? 'Zamknij' : 'Urządzenia'}
+                onPress={() => setDevicesOpen(!devicesOpen)}
+              >
+                <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>
+                  {devicesOpen ? 'Zamknij' : 'Urządzenia'}
+                </Text>
               </Tile>
               {settings}
             </View>
@@ -311,15 +321,12 @@ function Main() {
           </View>
           {/* At the bottom, where the thumb of either hand gets to. */}
           <View style={[styles.row, low ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
+          {!now && <DevicesMenu open={devicesOpen} low={low} onPress={setSheet} />}
         </View>
       )}
 
       {dimmed && s.dimLevel > 90 && <View style={[styles.dim, { opacity: 1 - (100 - s.dimLevel) / 10 }]} />}
-      {sheet === 'devices' && (
-        <Sheet title="Urządzenia" onClose={() => setSheet(null)}>
-          <Devices />
-        </Sheet>
-      )}
+      {(sheet === 'treadmill' || sheet === 'band') && <Picker role={sheet} onClose={() => setSheet(null)} />}
       {sheet === 'goal' && <GoalSheet onClose={() => setSheet(null)} />}
       {sheet === 'settings' && <Settings onClose={() => setSheet(null)} />}
     </View>
@@ -447,14 +454,49 @@ function Devices() {
   );
 }
 
-function Device({ role, label, onPress }: { role: Role; label: string; onPress: (role: Role) => void }) {
+/** Unfolds from the menu over the measurements. The main buttons stay free. */
+function DevicesMenu({ open, low, onPress }: { open: boolean; low: boolean; onPress: (role: Role) => void }) {
+  const [shown, setShown] = useState(open);
+  const [unfolded] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (open) setShown(true);
+    const animation = open
+      ? Animated.spring(unfolded, { toValue: 1, friction: 7, tension: 70, useNativeDriver: true })
+      : Animated.timing(unfolded, { toValue: 0, duration: 160, useNativeDriver: true });
+    animation.start(({ finished }) => {
+      if (finished && !open) setShown(false);
+    });
+    return () => animation.stop();
+  }, [open, unfolded]);
+  if (!shown) return null;
+  const between = (from: string | number, to: string | number) =>
+    unfolded.interpolate({ inputRange: [0, 1], outputRange: [from, to] as string[] });
+  return (
+    <Animated.View
+      style={[styles.row, styles.devicesMenu, low && styles.devicesMenuLow, {
+        opacity: unfolded.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
+        transform: [{ perspective: 600 }, { rotateX: between('-90deg', '0deg') }, { scaleX: between(0.35, 1) }],
+      }]}
+    >
+      <Device raised role="treadmill" label="Bieżnia" onPress={onPress} />
+      <Device raised role="band" label="Opaska" onPress={onPress} />
+    </Animated.View>
+  );
+}
+
+function Device({ role, label, raised, onPress }: {
+  role: Role;
+  label: string;
+  raised?: boolean;
+  onPress: (role: Role) => void;
+}) {
   const { link, status, color } = useLink(role);
   return (
-    <Tile style={styles.device} label={`${label}: ${status}`} onPress={() => onPress(role)}>
+    <Tile style={[styles.device, raised && styles.raised]} label={`${label}: ${status}`} onPress={() => onPress(role)}>
       <Text style={styles.chipText}>{label}</Text>
       <View style={styles.busyRow}>
         {link === 'connecting' && <ActivityIndicator size="small" color={colors.muted} />}
-        <Text style={[styles.label, { color }]}>{status}</Text>
+        <Text style={[styles.label, { color: raised ? colors.text : color }]}>{status}</Text>
       </View>
     </Tile>
   );
@@ -1098,6 +1140,8 @@ const colors = {
   tile: '#121826',
   button: '#33415f',
   edge: '#52648d',
+  raised: '#4568b8',
+  raisedEdge: '#86a6f0',
   text: '#ffffff',
   muted: '#a9b4c8',
   // Pastel color of each measurement, the same on the main screen and in the history.
@@ -1137,6 +1181,13 @@ const styles = StyleSheet.create({
   chip: { flex: 1, paddingHorizontal: 6 },
   chipNote: { color: colors.muted, fontSize: 13, lineHeight: 16, fontFamily: fonts.medium },
   device: { flex: 1, minHeight: 64, padding: 8 },
+  // Lit from above and lifted off the screen.
+  raised: {
+    backgroundColor: colors.raised, borderColor: colors.raisedEdge,
+    boxShadow: '0 12px 22px rgba(0,0,0,0.75), inset 0 2px 0 rgba(255,255,255,0.35), inset 0 -5px 0 rgba(0,0,0,0.3)',
+  },
+  devicesMenu: { position: 'absolute', top: 68, left: 0, right: 0, height: 92, transformOrigin: 'top' },
+  devicesMenuLow: { top: 58, height: 76 },
   strip: { flexDirection: 'row', height: 28, gap: 14, paddingHorizontal: 8, borderRadius: 12 },
   stripText: { flexShrink: 1, color: colors.muted, fontSize: 13, fontFamily: fonts.medium },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
