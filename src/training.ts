@@ -63,6 +63,9 @@ export type Workout = {
   hrSum: number;
   hrCount: number;
   hrMax: number;
+  plan?: Plan;
+  /** One for each stage that began, and one more for the end of the last. Older files have none. */
+  marks: Mark[];
 };
 
 /** What to reach in one workout, in the units of `Workout`. */
@@ -77,10 +80,82 @@ export const movedGoal = ({ kind, value }: Goal, direction: 1 | -1): Goal => {
   return { kind, value: Math.min(step * 600, Math.max(step, value + direction * step)) };
 };
 
+/** Seconds before the next stage. */
+export const WARNING = 5;
+
+export type Stage = {
+  goal: Goal;
+  /** A steady speed, or the target heart rate with its own speed limit. */
+  by: 'speed' | 'hr';
+  speed: number;
+  targetHr: number;
+  limit: number;
+};
+
+/** A saved training: the stages one after another, all of them `rounds` times. */
+export type Plan = { name: string; rounds: number; stages: Stage[] };
+
+export const FIRST_LENGTHS = { duration: 300, distance: 500, kcal: 50 };
+export const FIRST_STAGE: Stage = {
+  goal: { kind: 'duration', value: FIRST_LENGTHS.duration }, by: 'speed', speed: 5, targetHr: 120, limit: 6,
+};
+
+/** Like `movedGoal`, but the shorter the time, the finer the steps. */
+export function movedLength(goal: Goal, direction: 1 | -1): Goal {
+  if (goal.kind !== 'duration') return movedGoal(goal, direction);
+  const from = direction > 0 ? goal.value : goal.value - 1;
+  const step = from < 120 ? 10 : from < 600 ? 30 : 60;
+  return { kind: 'duration', value: Math.min(36_000, Math.max(10, goal.value + direction * step)) };
+}
+
+/** Totals of the workout at the moment a stage began. */
+export type Mark = Pick<Workout, 'duration' | 'distance' | 'kcal' | 'hrSum' | 'hrCount'>;
+
+export const nextMark = ({ duration, distance, kcal, hrSum, hrCount }: Workout): Mark =>
+  ({ duration, distance, kcal, hrSum, hrCount });
+
+/** Where the workout is in its plan. After the last stage that stage stays the current one, `done`. */
+export function progress(w: Workout, speed: number) {
+  if (!w.plan) return null;
+  const { stages, rounds } = w.plan;
+  const total = stages.length * rounds;
+  const done = w.marks.length > total;
+  const index = Math.min(w.marks.length, total) - 1;
+  const stage = stages[index % stages.length];
+  const { kind, value } = stage.goal;
+  const passed = w[kind] - w.marks[index][kind];
+  const left = done ? 0 : Math.max(0, value - passed);
+  const perSecond = kind === 'duration' ? 1 : kind === 'distance' ? speed / 3.6
+    : passed / (w.duration - w.marks[index].duration);
+  return {
+    index, total, stage, left, done,
+    next: index + 1 < total ? stages[(index + 1) % stages.length] : null,
+    /** Until the end of the stage, estimated from the pace. */
+    seconds: perSecond > 0 ? left / perSecond : Infinity,
+  };
+}
+
+/** What was done in each stage that began. */
+export function stageResults(w: Workout) {
+  if (!w.plan) return [];
+  const { stages, rounds } = w.plan;
+  return w.marks.slice(0, stages.length * rounds).map((from, i) => {
+    const to = w.marks[i + 1] ?? w;
+    const beats = to.hrCount - from.hrCount;
+    return {
+      stage: stages[i % stages.length],
+      duration: to.duration - from.duration,
+      distance: to.distance - from.distance,
+      hr: beats > 0 ? Math.round((to.hrSum - from.hrSum) / beats) : null,
+    };
+  });
+}
+
 /** `kcalSteps` are the ones learned from this treadmill before. */
-export const newWorkout = (startedAt: number, kcalSteps: KcalStep[] = []): Workout => ({
+export const newWorkout = (startedAt: number, kcalSteps: KcalStep[] = [], plan?: Plan): Workout => ({
   startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0,
   kcal: 0, countedKcal: 0, sinceKcal: 0, kcalSteps, hrSum: 0, hrCount: 0, hrMax: 0,
+  plan, marks: [{ duration: 0, distance: 0, kcal: 0, hrSum: 0, hrCount: 0 }],
 });
 
 // The treadmill resets its counters on every start, so a drop means counting from zero again.

@@ -10,6 +10,7 @@ struct WorkoutAttributes: ActivityAttributes {
     var distance: String
     var kcal: String
     var heart: String
+    var stage: String?
   }
 }
 
@@ -20,12 +21,13 @@ struct Readings: Record {
   @Field var distance: String = ""
   @Field var kcal: String = ""
   @Field var heart: String = ""
+  @Field var stage: String?
 
   var state: WorkoutAttributes.ContentState {
     .init(
       start: Date(timeIntervalSince1970: start / 1000),
       stopped: stopped.map { Date(timeIntervalSince1970: $0 / 1000) },
-      speed: speed, distance: distance, kcal: kcal, heart: heart
+      speed: speed, distance: distance, kcal: kcal, heart: heart, stage: stage
     )
   }
 }

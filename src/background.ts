@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import { requireOptionalNativeModule } from 'expo';
-import { calories, decimal } from './format';
+import { calories, decimal, stageText } from './format';
 import type { Workout } from './training';
 
 /** modules/live-workout: the workout on the lock screen of the iPhone. */
@@ -24,6 +24,7 @@ export function keepAlive(active: boolean) {
 export function showWorkout(workout: Workout, clockStart: number | null, speed: number, hr: number | null) {
   // Small corrections would only make the clock stutter.
   if (clockStart !== null && Math.abs(clockStart - start) > 300) start = clockStart;
+  const stage = stageText(workout, speed);
   try {
     live?.show({
       start,
@@ -32,6 +33,7 @@ export function showWorkout(workout: Workout, clockStart: number | null, speed: 
       distance: decimal(workout.distance / 1000, 2),
       kcal: calories(workout.kcal),
       heart: hr === null ? '--' : String(hr),
+      stage: stage && `${stage.title}\n${stage.note}`,
     });
   } catch (e) {
     // It can only appear while the app is open, and the user can forbid it. The next call tries again.

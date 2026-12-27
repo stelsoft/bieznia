@@ -1,4 +1,4 @@
-import type { Goal } from './training';
+import { progress, WARNING, type Goal, type Plan, type Stage, type Workout } from './training';
 
 export const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
 
@@ -21,3 +21,30 @@ export const GOALS = {
 };
 
 export const goalText = ({ kind, value }: Goal) => `${GOALS[kind].text(value)} ${GOALS[kind].unit}`;
+
+export const targetText = ({ by, speed, targetHr }: Stage) =>
+  (by === 'speed' ? `${decimal(speed)} km/h` : `tętno ${targetHr}`);
+
+export const planName = (plan: Plan) => plan.name.trim() || 'Trening';
+
+export function planText({ stages, rounds }: Plan) {
+  const total = stages.reduce((sum, { goal }) => sum + (goal.kind === 'duration' ? goal.value : NaN), 0) * rounds;
+  return [
+    `etapy: ${stages.length}`, rounds > 1 && `powtórzenia: ${rounds}`, !Number.isNaN(total) && clock(total),
+  ].filter(Boolean).join(' · ');
+}
+
+/** The current stage in words, or null for a workout without a plan. `doing` replaces its target. */
+export function stageText(workout: Workout, speed: number, doing?: string) {
+  const p = progress(workout, speed);
+  if (!p) return null;
+  if (p.done) return { title: 'Trening ukończony', note: 'Taśma jedzie dalej do STOP' };
+  const { kind } = p.stage.goal;
+  const left = kind === 'duration' ? clock(p.left)
+    : kind === 'distance' ? `${decimal(p.left / 1000, 2)} km` : `${calories(p.left)} kcal`;
+  return {
+    title: `Etap ${p.index + 1}/${p.total} · ${doing ?? targetText(p.stage)}`,
+    note: p.next && p.seconds <= WARNING ? `Za ${Math.max(1, Math.ceil(p.seconds))} s: ${targetText(p.next)}`
+      : `zostało ${left}${p.next ? ` · potem ${targetText(p.next)}` : ''}`,
+  };
+}

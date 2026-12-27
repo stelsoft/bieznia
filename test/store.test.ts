@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test, { beforeEach, mock } from 'node:test';
+import type { Stage } from '../src/training.ts';
 
 // store.ts runs here against a fake treadmill, with the native modules replaced.
 type Handler = (event: unknown) => void;
@@ -11,7 +12,7 @@ const sounds: string[] = [];
 Object.assign(globalThis, { ble, lockScreen, sounds });
 
 const STUBS: Record<string, string> = {
-  './alert': "export const playGoalSound = async () => { sounds.push('goal'); };",
+  './alert': "export const playSound = async (name) => { sounds.push(name); };",
   expo: `export const requireOptionalNativeModule = () => ({
     show(readings) { lockScreen.push(readings); }, end() { lockScreen.push(null); } });`,
   react: 'export const useSyncExternalStore = (_, get) => get();',
@@ -58,6 +59,7 @@ registerHooks({
 });
 
 const store = await import('../src/store.ts');
+const { movedLength, progress, stageResults } = await import('../src/training.ts');
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const receive = (characteristic: string, value: number[]) =>
@@ -516,12 +518,206 @@ test('a goal is announced once, does not stop the workout and lasts for one work
   }
 });
 
+/** One packet per second with speed, distance and elapsed time, and answers to the speed commands. */
+function ride() {
+  let time = new Date().getTime() + 6 * 86_400_000;
+  let elapsed = 0;
+  let metres = 0;
+  const at = mock.method(Date, 'now', () => time);
+  const speeds = () => ble.writes.filter((bytes) => bytes.startsWith('2 ')).map((bytes) => {
+    const [, low, high] = bytes.split(' ').map(Number);
+    return (low + high * 256) / 100;
+  });
+  const go = (kmh: number, seconds = 1, bpm = 0) => {
+    for (let i = 0; i < seconds; i++) {
+      time += 1000;
+      if (kmh) elapsed++;
+      metres += kmh / 3.6;
+      const [v, d] = [Math.round(kmh * 100), Math.floor(metres)];
+      if (bpm) receive('2a37', [0, bpm]);
+      const before = speeds().length;
+      receive('2acd', [4, 4, v & 0xff, v >> 8, d & 0xff, d >> 8, 0, elapsed & 0xff, elapsed >> 8]);
+      mock.timers.tick(1000);
+      if (speeds().length > before) answer(SPEED, OK);
+    }
+  };
+  const begin = () => {
+    store.stop();
+    answer(HALT, OK);
+    go(0);
+    elapsed = metres = 0;
+    sounds.length = ble.writes.length = 0;
+  };
+  const press = () => {
+    store.start();
+    answer(7, OK);
+  };
+  return { go, speeds, begin, press, end: () => { begin(); at.mock.restore(); } };
+}
+
+const stage = (patch: object) => ({
+  goal: { kind: 'duration', value: 60 }, by: 'speed', speed: 5, targetHr: 120, limit: 6, ...patch,
+}) as const;
+
+test('a plan: warns, changes the speed by itself, repeats the list and goes on after the last stage', () => {
+  const { go, speeds, begin, press, end } = ride();
+  const plan = {
+    name: 'P', rounds: 2,
+    stages: [stage({}), stage({ goal: { kind: 'distance', value: 100 }, speed: 7.2 })],
+  };
+  const now = () => progress(store.useStore().workout!, store.useStore().speed)!;
+  begin();
+  store.setGoal(null, plan);
+  press();
+  go(1, 2);
+  go(5, 52);
+  assert.deepEqual(speeds(), [5]);
+  assert.deepEqual(sounds, []);
+  go(5, 1); // 55 s
+  assert.deepEqual(sounds, ['stage']);
+  go(5, 4);
+  assert.equal(now().index, 0);
+  go(5, 1);
+  assert.equal(now().index, 1);
+  go(7.2, 1);
+  assert.deepEqual(speeds(), [5, 7.2]);
+  go(7.2, 52); // 2 m/s
+  assert.equal(now().index, 2);
+  store.skipStage();
+  assert.equal(now().index, 3);
+  assert.equal(now().next, null);
+  store.skipStage();
+  assert.equal(now().index, 3, 'nothing to skip to');
+  go(7.2, 60);
+  assert.equal(now().done, true);
+  assert.equal(store.useStore().goalReached, true);
+  assert.equal(sounds.at(-1), 'goal');
+  assert.equal(store.useStore().speed, 7.2);
+  const sent = ble.writes.length;
+  go(7.2, 60);
+  assert.equal(ble.writes.length, sent, 'nothing more is sent');
+  const results = stageResults(store.useStore().workout!);
+  assert.equal(results.length, 4);
+  assert.equal(results[0].duration, 60);
+  assert.ok(Math.abs(results[1].distance - 100) < 3);
+  end();
+  assert.equal(store.useStore().plan, null);
+});
+
+test('a speed changed by hand lasts for the stage, also after a pause', () => {
+  const { go, speeds, begin, press, end } = ride();
+  begin();
+  store.setGoal(null, { name: '', rounds: 1, stages: [stage({}), stage({ speed: 4 })] });
+  press();
+  go(1);
+  go(5, 5);
+  store.setSpeed(6);
+  go(6, 10);
+  store.pause();
+  answer(HALT, OK);
+  go(3);
+  go(0, 20);
+  ble.writes.length = 0;
+  press();
+  go(1);
+  go(6, 10);
+  assert.deepEqual(speeds(), [6]);
+  go(6, 32);
+  go(4, 10);
+  assert.deepEqual(speeds(), [6, 4]);
+
+  // Started again on the console, it does not speed up by itself.
+  go(0, 5);
+  ble.writes.length = 0;
+  go(1, 10);
+  assert.deepEqual(speeds(), []);
+  end();
+});
+
+test('a stage by heart rate has its own target and limit, and waits for a lost pulse', () => {
+  ble.on.onDidUpdateState({ state: 'on' });
+  store.choose('band', { id: 'T', name: 'B' });
+  const { go, speeds, begin, press, end } = ride();
+  begin();
+  store.setGoal(null, {
+    name: '', rounds: 1,
+    stages: [stage({}), stage({ by: 'hr', targetHr: 150, limit: 5.3, goal: { kind: 'duration', value: 600 } }), stage({})],
+  });
+  press();
+  go(1);
+  go(5, 59, 100);
+  assert.equal(store.useStore().auto, true);
+  go(5, 16, 100);
+  assert.deepEqual(speeds(), [5, 5.3]);
+  go(5.3, 40, 100);
+  assert.deepEqual(speeds(), [5, 5.3], 'the limit of the stage');
+  sounds.length = 0;
+  go(5.3, 60);
+  assert.deepEqual(sounds, ['stage'], 'one signal without a pulse');
+  assert.equal(store.useStore().auto, true);
+  go(5.3, 30, 190);
+  assert.ok(speeds().at(-1)! < 5.3, 'steers again');
+  store.changeSpeed(1);
+  assert.equal(store.useStore().auto, false);
+  store.dismissMessage();
+  end();
+  store.forget('band');
+});
+
+test('a stage that ends while the belt is being stopped changes nothing', () => {
+  const { go, speeds, begin, press, end } = ride();
+  const plan = { name: '', rounds: 1, stages: [stage({}), stage({ speed: 9 })] };
+  const stops = {
+    pause: () => { store.pause(); answer(HALT, OK); },
+    stop: () => { store.stop(); answer(HALT, OK); },
+    console: () => {},
+  };
+  for (const [name, halt] of Object.entries(stops)) {
+    begin();
+    store.setGoal(null, plan);
+    press();
+    go(1);
+    go(5, 57);
+    halt();
+    for (const kmh of [4, 3, 2, 1, 0.8]) go(kmh);
+    if (name !== 'console') store.skipStage();
+    assert.deepEqual(speeds(), [5], name);
+    go(0);
+  }
+  end();
+});
+
+test('stages wait for START in the app', () => {
+  const { go, speeds, begin, press, end } = ride();
+  const plan = { name: '', rounds: 1, stages: [stage({})] };
+  begin();
+  store.setGoal(null, plan);
+  go(1, 5);
+  assert.equal(store.useStore().workout!.plan, undefined);
+  assert.match(message()!, /tylko po START/);
+  store.dismissMessage();
+  go(0, 3);
+  assert.equal(store.useStore().plan, plan);
+  press();
+  go(1, 2);
+  assert.equal(store.useStore().workout!.plan, plan);
+  assert.deepEqual(speeds(), [5]);
+  end();
+});
+
 test('trainings can be added, changed and removed', () => {
-  store.addTraining('distance');
-  store.addTraining('kcal');
-  store.changeTraining(0, 1);
-  for (let i = 0; i < 30; i++) store.changeTraining(1, -1);
-  assert.deepEqual(store.useStore().trainings, [{ kind: 'distance', value: 3100 }, { kind: 'kcal', value: 10 }]);
-  store.removeTraining(0);
-  assert.deepEqual(store.useStore().trainings, [{ kind: 'kcal', value: 10 }]);
+  store.addPlan();
+  store.addPlan();
+  store.changePlan(1, { name: 'Interwały', rounds: 4 });
+  store.removePlan(0);
+  const [plan] = store.useStore().plans;
+  assert.equal(plan.name, 'Interwały');
+  let next: Stage = plan.stages[0];
+  for (let i = 0; i < 100; i++) next = { ...next, ...store.movedStage(next, 'goal', -1) };
+  assert.equal(next.goal.value, 10);
+  for (let i = 0; i < 11; i++) next = { ...next, ...store.movedStage(next, 'goal', 1) };
+  assert.equal(next.goal.value, 120);
+  assert.equal(movedLength(movedLength(next.goal, 1), -1).value, 120);
+  assert.deepEqual(store.movedStage(next, 'limit', -1), { limit: 5.5 });
+  store.removePlan(0);
 });

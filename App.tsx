@@ -12,11 +12,16 @@ import {
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
-import { calories, clock, decimal, GOALS, goalText, short } from './src/format';
+import {
+  calories, clock, decimal, GOALS, goalText, planName, planText, short, stageText, targetText,
+} from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
-import { FIRST_GOALS, GOAL_KINDS, movedGoal, type Goal } from './src/training';
+import {
+  FIRST_GOALS, FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, movedGoal, progress, stageResults, WARNING,
+  type Goal, type Plan, type Stage,
+} from './src/training';
 
 const BLUETOOTH: Partial<Record<BleState, string>> = {
   [BleState.Off]: 'Bluetooth jest wyłączony. Włącz go w Ustawieniach.',
@@ -86,6 +91,8 @@ function Main() {
   const running = moving || s.starting;
   const canSteer = connected && moving && !s.pending;
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
+  const now = s.workout && progress(s.workout, s.speed);
+  const changing = !!now?.next && now.seconds <= WARNING;
 
   useEffect(() => {
     if (!s.keepAwake) return;
@@ -98,13 +105,13 @@ function Main() {
   const [dimmed, setDimmed] = useState(false);
   const [touches, setTouches] = useState(0);
   const dimAfter = s.keepAwake && !sheet ? s.dimAfter : 0;
-  // Every touch, every new message and the goal reached light the screen up again.
+  // Every touch, every new message, the goal reached and each change of a stage light the screen up again.
   useEffect(() => {
     setDimmed(false);
     if (!dimAfter) return;
     const timer = setTimeout(() => setDimmed(AppState.currentState === 'active'), dimAfter * 1000);
     return () => clearTimeout(timer);
-  }, [dimAfter, touches, message, s.goalReached]);
+  }, [dimAfter, touches, message, s.goalReached, changing]);
   // iOS changes the brightness of the whole phone, so other apps must get the previous one back.
   useEffect(() => {
     const listener = AppState.addEventListener('change', () => setTouches((n) => n + 1));
@@ -129,6 +136,7 @@ function Main() {
       <Text accessibilityLiveRegion="assertive" style={styles.messageText}>{message}</Text>
     </Tile>
   );
+  const chosen = s.plan ? planName(s.plan) : s.goal && goalText(s.goal);
   // The hour keeps the fingers apart: a miss between pause and stop changes nothing.
   const mainButtons = (
     <>
@@ -151,11 +159,11 @@ function Main() {
         />
       ) : (
         <Tile
-          style={styles.main} label={`Cel: ${s.goal ? goalText(s.goal) : 'brak'}`}
+          style={styles.main} label={`Cel: ${chosen ?? 'brak'}`}
           disabled={s.pending !== null} onPress={() => setSheet('goal')}
         >
           <Text style={[styles.mainText, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>CEL</Text>
-          {s.goal && <Text style={styles.goalNote} numberOfLines={1} adjustsFontSizeToFit>{goalText(s.goal)}</Text>}
+          {chosen && <Text style={styles.goalNote} numberOfLines={1} adjustsFontSizeToFit>{chosen}</Text>}
         </Tile>
       )}
     </>
@@ -217,7 +225,8 @@ function Main() {
       </Text>
     </Tile>
   );
-  const limits = (
+  // A stage has its own ones, shown in its panel.
+  const limits = !now && (
     <Text style={styles.stripText} numberOfLines={1} adjustsFontSizeToFit>
       {`${landscape ? 'Cel' : 'AUTO: cel'} ${s.targetHr}, limit ${short(s.limit)}`}
     </Text>
@@ -242,41 +251,48 @@ function Main() {
       {landscape ? (
         <View key="landscape" style={styles.fill}>
           {messageTile}
+          {now && <StagePanel low wide />}
           {/* From the right: the main buttons are under the right thumb. */}
           <View style={[styles.row, styles.side, styles.fromRight]}>
             <View style={styles.fill}>
               <View style={styles.fill}>{mainButtons}</View>
-              <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="treadmill" label="Bieżnia" /></View>
+              {!now && (
+                <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="treadmill" label="Bieżnia" /></View>
+              )}
             </View>
             <View style={[styles.fill, styles.wide]}>
               {time}
               {distance}
-              <View style={[styles.row, styles.menuLow]}>{auto}</View>
+              {!now && <View style={[styles.row, styles.menuLow]}>{auto}</View>}
             </View>
             <View style={[styles.fill, styles.narrow]}>
               {favorites}
-              <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
+              {!now && (
+                <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
+              )}
             </View>
             <View style={[styles.fill, styles.wide]}>
               {kcal}
               {heart}
-              <View style={[styles.row, styles.menuLow]}>{settings}</View>
+              {!now && <View style={[styles.row, styles.menuLow]}>{settings}</View>}
             </View>
             <View style={styles.fill}>
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
-              <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>
+              {!now && <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>}
             </View>
           </View>
         </View>
       ) : (
         <View key="portrait" style={styles.fill}>
-          <View style={[styles.row, low ? styles.menuLow : styles.menu]}>
-            {auto}
-            <Tile style={styles.chip} label="Urządzenia" onPress={() => setSheet('devices')}>
-              <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Urządzenia</Text>
-            </Tile>
-            {settings}
-          </View>
+          {now ? <StagePanel low={low} /> : (
+            <View style={[styles.row, low ? styles.menuLow : styles.menu]}>
+              {auto}
+              <Tile style={styles.chip} label="Urządzenia" onPress={() => setSheet('devices')}>
+                <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Urządzenia</Text>
+              </Tile>
+              {settings}
+            </View>
+          )}
           {messageTile}
           <View style={[styles.row, styles.side]}>
             {time}
@@ -306,6 +322,48 @@ function Main() {
       )}
       {sheet === 'goal' && <GoalSheet onClose={() => setSheet(null)} />}
       {sheet === 'settings' && <Settings onClose={() => setSheet(null)} />}
+    </View>
+  );
+}
+
+/** In place of the menu during a training with stages. */
+function StagePanel({ low, wide }: {
+  low: boolean;
+  /** On a phone on its side the button is over the clock, away from the other buttons. */
+  wide?: boolean;
+}) {
+  const { workout, speed, pending, auto, hr } = useStore();
+  const now = progress(workout!, speed)!;
+  const doing = now.stage.by === 'speed' || speed === 0 ? undefined : !auto ? 'ręcznie' : hr === null ? 'brak tętna' : undefined;
+  const { title, note } = stageText(workout!, speed, doing)!;
+  const lit = useBlink(now.done);
+  const ending = !!now.next && now.seconds <= WARNING;
+  const dark = (lit || ending) && { color: colors.background };
+  return (
+    <View style={[styles.row, low ? styles.stageLow : styles.stage]}>
+      <View
+        style={[styles.tile, styles.stagePanel, wide && styles.stageWide, (lit || ending) && { backgroundColor: colors.auto }]} accessible
+        accessibilityLabel={`${title}, ${note}`}
+      >
+        <Text style={[styles.stageTitle, low && styles.stageTitleLow, dark]} numberOfLines={1} adjustsFontSizeToFit>
+          {title}
+        </Text>
+        <Text style={[styles.label, dark]} numberOfLines={1} adjustsFontSizeToFit>{note}</Text>
+      </View>
+      {now.next && (
+        <Tile
+          always style={wide ? styles.wide : styles.skip} label="Następny etap" disabled={speed === 0 || pending !== null}
+          onPress={store.skipStage}
+        >
+          <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>DALEJ</Text>
+        </Tile>
+      )}
+      {wide && (
+        <View style={[styles.tile, styles.side, styles.statuses]}>
+          <Status role="treadmill" label="Bieżnia" />
+          <Status role="band" label="Opaska" />
+        </View>
+      )}
     </View>
   );
 }
@@ -460,6 +518,20 @@ function Hour({ style }: { style: React.ComponentProps<typeof View>['style'] }) 
   );
 }
 
+function useBlink(on = false) {
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    setLit(true);
+    const timer = setInterval(() => setLit((was) => !was), 500);
+    return () => {
+      clearInterval(timer);
+      setLit(false);
+    };
+  }, [on]);
+  return lit;
+}
+
 function Stat({ label, low, value, small, goal, reached, color = colors.text }: {
   label: string;
   low: boolean;
@@ -471,16 +543,7 @@ function Stat({ label, low, value, small, goal, reached, color = colors.text }: 
   reached?: boolean;
   color?: string;
 }) {
-  const [lit, setLit] = useState(false);
-  useEffect(() => {
-    if (!reached) return;
-    setLit(true);
-    const timer = setInterval(() => setLit((was) => !was), 500);
-    return () => {
-      clearInterval(timer);
-      setLit(false);
-    };
-  }, [reached]);
+  const lit = useBlink(reached);
   const dark = lit && { color: colors.background };
   return (
     <View
@@ -650,43 +713,36 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
 
 /** A saved training or a value for this one workout. */
 function GoalSheet({ onClose }: { onClose: () => void }) {
-  const { goal, trainings } = useStore();
+  const { goal, plan, plans } = useStore();
   // Kept here, because a rotation mounts the content of the sheet again.
   const [values, setValues] = useState(goal ? { ...FIRST_GOALS, [goal.kind]: goal.value } : FIRST_GOALS);
-  const choose = (next: Goal | null) => {
-    store.setGoal(next);
+  const choose = (next: Goal | null, nextPlan?: Plan) => {
+    store.setGoal(next, nextPlan);
     onClose();
   };
   return (
     <Sheet title="Cel treningu" onClose={onClose}>
       <ScrollView contentContainerStyle={styles.settings}>
-        {goal && (
-          <Tile style={styles.actionLow} label={`Usuń cel ${goalText(goal)}`} onPress={() => choose(null)}>
+        {(goal || plan) && (
+          <Tile style={styles.actionLow} label="Bez celu" onPress={() => choose(null)}>
             <Text style={styles.actionText}>Bez celu</Text>
           </Tile>
         )}
         <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
-        {trainings.length ? (
-          <View style={[styles.row, styles.wrap]}>
-            {trainings.map((training, i) => (
-              <Tile
-                key={i} style={styles.training} label={`${GOALS[training.kind].label} ${goalText(training)}`}
-                onPress={() => choose(training)}
-              >
-                <Text style={styles.label}>{GOALS[training.kind].label}</Text>
-                <Text style={[styles.actionText, { color: GOAL_COLORS[training.kind] }]}>{goalText(training)}</Text>
-              </Tile>
-            ))}
-          </View>
-        ) : <Text style={styles.hint}>Treningi dodasz w ustawieniach.</Text>}
+        {plans.map((item, i) => <PlanTile key={i} plan={item} onPress={() => choose(null, item)} />)}
+        {!plans.length && <Text style={styles.hint}>Treningi z etapami dodasz w ustawieniach.</Text>}
         <Text style={styles.section} accessibilityRole="header">Tylko na ten raz</Text>
         {GOAL_KINDS.map((kind) => {
           const own = { kind, value: values[kind] };
           return (
             <View key={kind} style={styles.row}>
-              <GoalSetting goal={own} onChange={(direction) => setValues((was) => ({
-                ...was, [kind]: movedGoal({ kind, value: was[kind] }, direction).value,
-              }))} />
+              <Setting
+                label={GOALS[kind].label} unit={GOALS[kind].unit} value={GOALS[kind].text(own.value)}
+                color={GOAL_COLORS[kind]}
+                onChange={(direction) => setValues((was) => ({
+                  ...was, [kind]: movedGoal({ kind, value: was[kind] }, direction).value,
+                }))}
+              />
               <Tile style={styles.pick} label={`Ustaw cel ${goalText(own)}`} onPress={() => choose(own)}>
                 <Text style={styles.chipText}>Ustaw</Text>
               </Tile>
@@ -698,9 +754,142 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-function GoalSetting({ goal: { kind, value }, onChange }: { goal: Goal; onChange: (direction: 1 | -1) => void }) {
-  const { label, unit, text } = GOALS[kind];
-  return <Setting label={label} unit={unit} value={text(value)} color={GOAL_COLORS[kind]} onChange={onChange} />;
+function PlanTile({ plan, onPress }: { plan: Plan; onPress: () => void }) {
+  return (
+    <Tile style={styles.plan} label={`${planName(plan)}, ${planText(plan)}`} onPress={onPress}>
+      <Text style={styles.actionText} numberOfLines={1}>{planName(plan)}</Text>
+      <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{planText(plan)}</Text>
+    </Tile>
+  );
+}
+
+/** Every change is saved at once, like the other settings. */
+function PlanEditor({ index, onClose }: { index: number; onClose: () => void }) {
+  const plan = useStore().plans[index];
+  const [typing, setTyping] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const { stages, rounds } = plan;
+  const setStages = (next: Stage[]) => store.changePlan(index, { stages: next });
+  const change = (i: number, patch: Partial<Stage>) =>
+    setStages(stages.map((stage, j) => (j === i ? { ...stage, ...patch } : stage)));
+  const swap = (i: number) => setStages([...stages.slice(0, i), stages[i + 1], stages[i], ...stages.slice(i + 2)]);
+  return (
+    <Sheet title="Trening" upright={typing} onClose={onClose}>
+      <ScrollView contentContainerStyle={styles.settings} keyboardShouldPersistTaps="handled">
+        <TextInput
+          style={[styles.input, styles.name]} accessibilityLabel="Nazwa treningu" placeholder="Nazwa treningu"
+          placeholderTextColor={colors.muted} maxLength={30} value={plan.name} returnKeyType="done"
+          onChangeText={(name) => store.changePlan(index, { name })}
+          onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+        />
+        <View style={styles.row}>
+          <Setting
+            label="Cała lista" unit="razy" value={String(rounds)}
+            onChange={(direction) => store.changePlan(index, { rounds: Math.min(50, Math.max(1, rounds + direction)) })}
+          />
+        </View>
+        <Text style={styles.label}>{planText(plan)}</Text>
+        {stages.map((stage, i) => (
+          <StageEditor
+            key={i} number={i + 1} stage={stage} onChange={(patch) => change(i, patch)}
+            onUp={i > 0 ? () => swap(i - 1) : undefined}
+            onDown={i + 1 < stages.length ? () => swap(i) : undefined}
+            onCopy={() => setStages([...stages.slice(0, i + 1), stage, ...stages.slice(i + 1)])}
+            onRemove={stages.length > 1 ? () => setStages(stages.filter((_, j) => j !== i)) : undefined}
+          />
+        ))}
+        <Tile style={styles.actionLow} label="Dodaj etap" onPress={() => setStages([...stages, FIRST_STAGE])}>
+          <Text style={styles.actionText}>+ Etap</Text>
+        </Tile>
+        <Tile
+          style={styles.actionLow} label={removing ? 'Potwierdź usunięcie treningu' : 'Usuń trening'}
+          onPress={() => {
+            if (!removing) {
+              setRemoving(true);
+              return;
+            }
+            onClose();
+            store.removePlan(index);
+          }}
+        >
+          <Text style={[styles.chipText, { color: colors.heart }]}>
+            {removing ? 'Dotknij jeszcze raz, aby usunąć' : 'Usuń trening'}
+          </Text>
+        </Tile>
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+function StageEditor({ number, stage, onChange, onUp, onDown, onCopy, onRemove }: {
+  number: number;
+  stage: Stage;
+  onChange: (patch: Partial<Stage>) => void;
+  onUp?: () => void;
+  onDown?: () => void;
+  onCopy: () => void;
+  onRemove?: () => void;
+}) {
+  const { kind } = stage.goal;
+  const move = (key: 'goal' | 'speed' | 'targetHr' | 'limit') =>
+    (direction: 1 | -1) => onChange(store.movedStage(stage, key, direction));
+  const tool = (text: string, label: string, onPress?: () => void) => (
+    <Tile style={styles.tool} label={`${label}: etap ${number}`} disabled={!onPress} onPress={onPress ?? (() => {})}>
+      <Text style={styles.toolText}>{text}</Text>
+    </Tile>
+  );
+  const option = (text: string, selected: boolean, onPress: () => void) => (
+    <Tile
+      key={text} style={[styles.chip, styles.option, selected && styles.optionOn]} selected={selected}
+      label={`Etap ${number}: ${text}`} onPress={onPress}
+    >
+      <Text style={[styles.label, selected && { color: colors.background }]}>{text}</Text>
+    </Tile>
+  );
+  return (
+    <View style={styles.stageCard}>
+      <View style={styles.header}>
+        <Text style={styles.actionText} accessibilityRole="header">Etap {number}</Text>
+        <View style={styles.tools}>
+          {tool('↑', 'Wyżej', onUp)}
+          {tool('↓', 'Niżej', onDown)}
+          {tool('Kopiuj', 'Kopiuj', onCopy)}
+          {tool('Usuń', 'Usuń', onRemove)}
+        </View>
+      </View>
+      <View style={styles.row}>
+        {GOAL_KINDS.map((k) => option(GOALS[k].label, k === kind, () => {
+          if (k !== kind) onChange({ goal: { kind: k, value: FIRST_LENGTHS[k] } });
+        }))}
+      </View>
+      <View style={styles.row}>
+        {option('Stała prędkość', stage.by === 'speed', () => onChange({ by: 'speed' }))}
+        {option('Według tętna', stage.by === 'hr', () => onChange({ by: 'hr' }))}
+      </View>
+      <View style={styles.row}>
+        <Setting
+          label={GOALS[kind].label} unit={kind === 'duration' ? 'min:s' : GOALS[kind].unit} color={GOAL_COLORS[kind]}
+          value={kind === 'duration' ? clock(stage.goal.value).replace(/^0/, '') : GOALS[kind].text(stage.goal.value)} onChange={move('goal')}
+        />
+        {stage.by === 'speed' ? (
+          <Setting
+            label="Prędkość" unit="km/h" value={decimal(stage.speed)} color={colors.speed} onChange={move('speed')}
+          />
+        ) : (
+          <Setting
+            label="Tętno" unit="ud./min" value={String(stage.targetHr)} color={colors.heart} onChange={move('targetHr')}
+          />
+        )}
+      </View>
+      {stage.by === 'hr' && (
+        <View style={styles.row}>
+          <Setting
+            label="Limit prędkości" unit="km/h" value={decimal(stage.limit)} color={colors.auto} onChange={move('limit')}
+          />
+        </View>
+      )}
+    </View>
+  );
 }
 
 /** Updates also download by themselves at launch and start with the next one. This applies them at once. */
@@ -755,6 +944,7 @@ function Settings({ onClose }: { onClose: () => void }) {
   // Kept here, because a rotation mounts the content of the sheet again.
   const [report, setReport] = useState<'closed' | 'open' | 'sent'>('closed');
   const [text, setText] = useState('');
+  const [editing, setEditing] = useState<number | null>(null);
   const send = () => {
     Sentry.captureFeedback({ message: text.trim() });
     setText('');
@@ -825,24 +1015,16 @@ function Settings({ onClose }: { onClose: () => void }) {
               </View>
             ))}
             <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
-            {s.trainings.map((training, i) => (
-              <View key={i} style={styles.row}>
-                <GoalSetting goal={training} onChange={(direction) => store.changeTraining(i, direction)} />
-                <Tile style={styles.pick} label={`Usuń trening ${goalText(training)}`} onPress={() => store.removeTraining(i)}>
-                  <Text style={[styles.chipText, { color: colors.heart }]}>Usuń</Text>
-                </Tile>
-              </View>
-            ))}
-            <View style={styles.row}>
-              {GOAL_KINDS.map((kind) => (
-                <Tile
-                  key={kind} style={[styles.chip, styles.actionLow]} label={`Dodaj trening: ${GOALS[kind].label}`}
-                  onPress={() => store.addTraining(kind)}
-                >
-                  <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>+ {GOALS[kind].label}</Text>
-                </Tile>
-              ))}
-            </View>
+            {s.plans.map((plan, i) => <PlanTile key={i} plan={plan} onPress={() => setEditing(i)} />)}
+            <Tile
+              style={styles.actionLow} label="Dodaj trening"
+              onPress={() => {
+                store.addPlan();
+                setEditing(s.plans.length);
+              }}
+            >
+              <Text style={styles.actionText}>+ Trening</Text>
+            </Tile>
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
             <Tile
               style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
@@ -872,6 +1054,7 @@ function Settings({ onClose }: { onClose: () => void }) {
         ListEmptyComponent={<Text style={styles.hint}>Tu pojawią się treningi zapisane z bieżni.</Text>}
         renderItem={({ item: w }) => (
           <View style={[styles.tile, styles.item]} accessible>
+            {w.plan && <Text style={[styles.itemText, { color: colors.auto }]}>{planName(w.plan)}</Text>}
             <Text style={styles.itemText}>
               {new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
             </Text>
@@ -890,9 +1073,22 @@ function Settings({ onClose }: { onClose: () => void }) {
                 </Text>
               )}
             </View>
+            {stageResults(w).map(({ stage, duration, distance, hr }, i) => (
+              <View key={i} style={styles.stageResult}>
+                <Text style={[styles.stageCell, styles.stageName]} numberOfLines={1} adjustsFontSizeToFit>
+                  {i + 1}. {targetText(stage)}
+                </Text>
+                <Text style={styles.stageCell} numberOfLines={1}>{clock(duration)}</Text>
+                <Text style={[styles.stageCell, { color: colors.distance }]} numberOfLines={1} adjustsFontSizeToFit>
+                  {decimal(distance / 1000, 2)} km
+                </Text>
+                <Text style={[styles.stageCell, { color: colors.heart }]} numberOfLines={1}>{hr ?? '--'}</Text>
+              </View>
+            ))}
           </View>
         )}
       />
+      {editing !== null && s.plans[editing] && <PlanEditor index={editing} onClose={() => setEditing(null)} />}
     </Sheet>
   );
 }
@@ -933,7 +1129,6 @@ const styles = StyleSheet.create({
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
-  wrap: { flexWrap: 'wrap' },
   tile: { backgroundColor: colors.tile, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   button: { backgroundColor: colors.button, borderWidth: 1.5, borderColor: colors.edge },
   pressed: { opacity: 0.6 },
@@ -980,7 +1175,26 @@ const styles = StyleSheet.create({
   main: { flex: 1, paddingHorizontal: 4, gap: 4 },
   mainText: { color: colors.background, fontSize: 26, fontFamily: fonts.extraBold },
   goalNote: { color: colors.auto, fontSize: 17, fontFamily: fonts.bold },
-  training: { minWidth: 100, minHeight: 64, flexGrow: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  plan: { minHeight: 64, paddingHorizontal: 12, paddingVertical: 8 },
+  name: { height: 52, paddingVertical: 0, textAlignVertical: 'center' },
+  stage: { height: 72 },
+  stageLow: { height: 52 },
+  stagePanel: { flex: 1, paddingHorizontal: 10 },
+  stageWide: { flex: 3.8 },
+  statuses: { alignItems: 'flex-start', paddingHorizontal: 8, gap: 2 },
+  stageTitle: { color: colors.text, fontSize: 24, lineHeight: 30, fontFamily: fonts.bold },
+  stageTitleLow: { fontSize: 19, lineHeight: 23 },
+  skip: { width: 92, paddingHorizontal: 6 },
+  stageCard: { gap: 10, marginTop: 14 },
+  tools: { flexDirection: 'row', gap: 8 },
+  tool: { minWidth: 44, height: 44, paddingHorizontal: 10, borderRadius: 12 },
+  // System font: Oxanium has no arrows.
+  toolText: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  option: { height: 44, borderRadius: 12 },
+  optionOn: { backgroundColor: colors.text, borderColor: colors.text },
+  stageResult: { flexDirection: 'row', alignSelf: 'stretch', gap: 8, marginTop: 4 },
+  stageCell: { flex: 1, color: colors.text, fontSize: 15, fontFamily: fonts.medium, textAlign: 'right' },
+  stageName: { flex: 1.6, color: colors.muted, textAlign: 'left' },
   pick: { width: 84 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bubble: {

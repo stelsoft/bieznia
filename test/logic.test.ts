@@ -80,6 +80,7 @@ test('workout follows treadmill counters, also after a reset', () => {
   w = addToWorkout(w, { distance: 100, elapsed: 60, kcal: 5 }, { speed: 6, distance: 110, elapsed: 66, kcal: 6 }, 130, 1);
   w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
   assert.deepEqual(w, {
+    ...newWorkout(0),
     startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0,
     // 1.7 m took a whole calorie, so the next 1.7 m do too, up to the next one of the treadmill.
     kcal: 6.999, countedKcal: 6, sinceKcal: 0, kcalSteps: [{ kcal: 1, metres: 6 / 3.6 }], hrSum: 250, hrCount: 2, hrMax: 130,

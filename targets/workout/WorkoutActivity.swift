@@ -11,6 +11,7 @@ struct WorkoutAttributes: ActivityAttributes {
     var distance: String
     var kcal: String
     var heart: String
+    var stage: String?
   }
 }
 
@@ -74,17 +75,35 @@ struct Details: View {
   }
 }
 
+/// The stage of a training: what to do in the first line, how much is left in the second.
+struct Stage: View {
+  let text: String
+
+  var body: some View {
+    let lines = text.split(separator: "\n", maxSplits: 1)
+    HStack {
+      Text(lines.first ?? "").foregroundStyle(.white)
+      Spacer(minLength: 8)
+      Text(lines.last ?? "").foregroundStyle(Color.muted)
+    }
+    .font(.system(size: 14, weight: .semibold, design: .rounded))
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+  }
+}
+
 struct WorkoutActivity: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: WorkoutAttributes.self) { context in
       VStack(spacing: 6) {
         HStack {
-          Reading(label: "Czas", color: .white, size: 44) { Clock(state: context.state) }
-          Reading(label: "Prędkość, km/h", color: .speed, size: 44) { Text(context.state.speed) }
+          Reading(label: "Czas", color: .white, size: context.state.stage == nil ? 44 : 34) { Clock(state: context.state) }
+          Reading(label: "Prędkość, km/h", color: .speed, size: context.state.stage == nil ? 44 : 34) { Text(context.state.speed) }
         }
         Details(state: context.state)
+        if let stage = context.state.stage { Stage(text: stage) }
       }
-      .padding(16)
+      .padding(context.state.stage == nil ? 16 : 12)
       .opacity(context.isStale ? 0.5 : 1)
       .activityBackgroundTint(.tile)
       .activitySystemActionForegroundColor(.white)
@@ -96,7 +115,10 @@ struct WorkoutActivity: Widget {
         DynamicIslandExpandedRegion(.trailing) {
           Reading(label: "Prędkość, km/h", color: .speed, size: 30) { Text(context.state.speed) }
         }
-        DynamicIslandExpandedRegion(.bottom) { Details(state: context.state) }
+        DynamicIslandExpandedRegion(.bottom) {
+          Details(state: context.state)
+          if let stage = context.state.stage { Stage(text: stage) }
+        }
       } compactLeading: {
         Clock(state: context.state).frame(maxWidth: 56)
       } compactTrailing: {

@@ -2,13 +2,13 @@ import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
-import { playGoalSound } from './alert';
+import { playSound } from './alert';
 import { keepAlive, showWorkout } from './background';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
-  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, movedGoal, newWorkout, nextAutoSpeed,
-  type Goal, type HrSample, type Workout,
+  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_STAGE, movedLength, newWorkout, nextAutoSpeed,
+  nextMark, progress, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
 } from './training';
 
 export type Role = 'treadmill' | 'band';
@@ -35,6 +35,9 @@ type State = Settings & {
   workout: Workout | null;
   /** For the current workout, or the next one while there is none. */
   goal: Goal | null;
+  /** Chosen instead of a goal. The workout keeps its own copy. */
+  plan: Plan | null;
+  /** Also after the last stage of a plan. */
   goalReached: boolean;
   message: string | null;
   /** The phone stands on its top edge. */
@@ -43,7 +46,7 @@ type State = Settings & {
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3, startSpeed: 0,
-  keepAwake: true, dimAfter: 0, dimLevel: 70, trainings: [],
+  keepAwake: true, dimAfter: 0, dimLevel: 70, plans: [],
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -51,7 +54,7 @@ let state: State = {
   found: [],
   range: ftms.DEFAULT_RANGE,
   speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, clockStart: null, starting: false,
-  workout: null, goal: null, goalReached: false, message: null, upsideDown: false,
+  workout: null, goal: null, plan: null, goalReached: false, message: null, upsideDown: false,
 };
 
 const listeners = new Set<() => void>();
@@ -73,9 +76,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, trainings } = state;
+  const { devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, plans } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, trainings });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, plans });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -199,7 +202,7 @@ function linkLost(role: Role) {
   lastPacketAt = 0;
   // The workout stays open: after a short dropout the treadmill counters fill the gap.
   persistWorkout();
-  if (state.auto) stopAuto('Utracono połączenie z bieżnią. Prędkość automatyczna wyłączona.');
+  if (state.auto) stopAuto('Utracono połączenie z bieżnią.');
   offsets = [];
   set({ speed: 0, wanted: null, pending: null, starting: false, clockStart: null });
   // iOS may put the app to sleep now, and the clock on the lock screen would go on without the treadmill.
@@ -339,6 +342,8 @@ function want(speed: number) {
 }
 
 export const start = () => {
+  // A workout started on the console has no stages, the plan needs its own.
+  if (state.plan && state.workout && !state.workout.plan && !state.paused) finishWorkout();
   clearTimeout(phaseTimer);
   ending = false;
   set({ pending: 'start', message: null });
@@ -352,6 +357,7 @@ function halt(paused: boolean) {
   clearTimeout(speedTimer);
   clearTimeout(phaseTimer);
   ending = !paused;
+  if (paused && !state.paused) held = { speed: state.wanted ?? state.speed, auto: state.auto };
   set({
     auto: false, wanted: null, message: null,
     paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
@@ -366,7 +372,11 @@ export const changeSpeed = (direction: 1 | -1) => setSpeed(moved(state.wanted ??
 
 export function setSpeed(kmh: number) {
   if (state.speed === 0) return;
-  if (state.auto) stopAuto('Zmieniono prędkość ręcznie. Prędkość automatyczna wyłączona.');
+  if (state.auto) stopAuto('Zmieniono prędkość ręcznie.');
+  sendSpeed(kmh);
+}
+
+function sendSpeed(kmh: number) {
   want(clampSpeed(kmh, state.range));
   // Send a series of quick taps as one command.
   clearTimeout(speedTimer);
@@ -382,11 +392,11 @@ const moved = (kmh: number, direction: 1 | -1, step: number) =>
 const halfStep = (value: number, direction: 1 | -1) =>
   (direction > 0 ? Math.floor(value * 2 + 0.01) + 1 : Math.ceil(value * 2 - 0.01) - 1) / 2;
 
-export const changeTargetHr = (direction: 1 | -1) =>
-  setSettings({ targetHr: Math.min(190, Math.max(80, state.targetHr + direction * 5)) });
+const movedHr = (hr: number, direction: 1 | -1) => Math.min(190, Math.max(80, hr + direction * 5));
+const movedLimit = (kmh: number, direction: 1 | -1) => clampSpeed(halfStep(kmh, direction), state.range);
 
-export const changeLimit = (direction: 1 | -1) =>
-  setSettings({ limit: clampSpeed(halfStep(state.limit, direction), state.range) });
+export const changeTargetHr = (direction: 1 | -1) => setSettings({ targetHr: movedHr(state.targetHr, direction) });
+export const changeLimit = (direction: 1 | -1) => setSettings({ limit: movedLimit(state.limit, direction) });
 
 export const changeSpeedStep = (direction: 1 | -1) =>
   setSettings({ speedStep: Math.min(1, Math.max(0.1, Math.round(state.speedStep * 10 + direction) / 10)) });
@@ -418,19 +428,34 @@ export const changeDimLevel = (direction: 1 | -1) =>
 
 // ---- Goal ----
 
-export const addTraining = (kind: Goal['kind']) =>
-  setSettings({ trainings: [...state.trainings, { kind, value: FIRST_GOALS[kind] }] });
+export const addPlan = () => setSettings({
+  plans: [...state.plans, { name: `Trening ${state.plans.length + 1}`, rounds: 1, stages: [FIRST_STAGE] }],
+});
 
-export const changeTraining = (index: number, direction: 1 | -1) =>
-  setSettings({ trainings: state.trainings.map((t, i) => (i === index ? movedGoal(t, direction) : t)) });
+export const changePlan = (index: number, patch: Partial<Plan>) =>
+  setSettings({ plans: state.plans.map((plan, i) => (i === index ? { ...plan, ...patch } : plan)) });
 
-export const removeTraining = (index: number) =>
-  setSettings({ trainings: state.trainings.filter((_, i) => i !== index) });
+export const removePlan = (index: number) => setSettings({ plans: state.plans.filter((_, i) => i !== index) });
 
-export function setGoal(goal: Goal | null) {
+export const movedStage = (
+  { goal, speed, targetHr, limit }: Stage, key: 'goal' | 'speed' | 'targetHr' | 'limit', direction: 1 | -1,
+): Partial<Stage> => ({
+  goal: { goal: movedLength(goal, direction) },
+  speed: { speed: moved(speed, direction, 0.1) },
+  targetHr: { targetHr: movedHr(targetHr, direction) },
+  limit: { limit: movedLimit(limit, direction) },
+}[key]);
+
+/** One or the other, or none. */
+export function setGoal(goal: Goal | null, plan: Plan | null = null) {
   // A belt stopped on the console leaves the workout open for a minute. A goal chosen then is for the next one.
   if (state.links.treadmill === 'on' && state.speed === 0 && !state.paused && state.workout) finishWorkout();
-  set({ goal, goalReached: false });
+  set({ goal, plan, goalReached: false });
+}
+
+function signal(sound: 'goal' | 'stage') {
+  Vibration.vibrate();
+  playSound(sound).catch((e) => Sentry.logger.warn('no sound', { sound, cause: cause(e) }));
 }
 
 /** Only tells about it, the workout goes on. */
@@ -438,8 +463,83 @@ function checkGoal(workout: Workout) {
   const { goal, goalReached } = state;
   if (!goal || goalReached || workout[goal.kind] < goal.value) return;
   set({ goalReached: true });
-  Vibration.vibrate();
-  playGoalSound().catch((e) => Sentry.logger.warn('goal: no sound', { cause: cause(e) }));
+  signal('goal');
+}
+
+// ---- Stages ----
+
+/** What to go back to after a pause: the speed may have been changed by hand during the stage. */
+let held: { speed: number; auto: boolean } | null = null;
+/** The stage whose end was announced. */
+let warned = -1;
+let pulseLost = false;
+
+/** Repeated until the belt follows: during its countdown the treadmill ignores a new speed. */
+function pushSpeed(kmh: number) {
+  sendSpeed(kmh);
+  boost = { speed: state.wanted!, at: Date.now(), tries: 0, stuckAt: null };
+}
+
+function applyStage({ by, speed }: Stage) {
+  held = null;
+  pulseLost = false;
+  if (by === 'speed') {
+    set({ auto: false });
+    pushSpeed(speed);
+  } else {
+    autoAt = Date.now();
+    autoSpeed = null;
+    set({ auto: true });
+  }
+}
+
+/** The belt moves after START in the app: in a new workout or after a break. */
+function started(workout: Workout, fresh: boolean) {
+  const stage = progress(workout, state.speed)?.stage;
+  const { startSpeed } = state;
+  if (stage && held && !fresh) {
+    const { speed, auto } = held;
+    applyStage(stage);
+    set({ auto });
+    pushSpeed(speed);
+    return;
+  }
+  if (stage) applyStage(stage);
+  // The heart rate alone would take minutes to speed up a belt that has just started.
+  if (fresh && startSpeed && stage?.by !== 'speed') pushSpeed(stage ? Math.min(startSpeed, stage.limit) : startSpeed);
+}
+
+/** No new speed for a belt that is being stopped. */
+const canChangeStage = () => state.speed > 0 && !ending && !state.paused;
+
+/** `slowing`: by itself, so perhaps stopped on the console. */
+function followPlan(slowing: boolean) {
+  const now = stageNow();
+  if (!now || now.done || slowing || !canChangeStage()) return;
+  if (now.left === 0) {
+    nextStage();
+  } else if (now.next && now.seconds <= WARNING && warned !== now.index) {
+    warned = now.index;
+    signal('stage');
+  }
+}
+
+/** Never past the last stage, also after a quick double tap. */
+export const skipStage = () => {
+  if (canChangeStage() && stageNow()?.next) nextStage();
+};
+
+function nextStage() {
+  const workout = state.workout!;
+  set({ workout: { ...workout, marks: [...workout.marks, nextMark(workout)] } });
+  const { done, stage, index } = stageNow()!;
+  Sentry.logger.info('plan: stage', { index, done, by: stage.by });
+  if (done) {
+    set({ goalReached: true });
+    signal('goal');
+  } else {
+    applyStage(stage);
+  }
 }
 
 // ---- Automatic speed ----
@@ -461,12 +561,21 @@ export function toggleAuto() {
 function stopAuto(reason: string) {
   Sentry.logger.info('auto: off', { reason });
   set({ auto: false });
-  warn(reason);
+  warn(`${reason} ${stageNow()?.next ? 'Tętno nie steruje do końca etapu.' : 'Prędkość automatyczna wyłączona.'}`);
 }
+
+const stageNow = () => (state.workout ? progress(state.workout, state.speed) : null);
 
 function runAuto(now: number) {
   const lastHrAt = hrSamples.at(-1)?.at ?? 0;
-  if (now - lastHrAt > 30_000) {
+  const stage = stageNow()?.stage;
+  const { targetHr, limit } = stage?.by === 'hr' ? stage : state;
+  const lost = now - lastHrAt > 30_000;
+  if (stage) {
+    // The speed stays until the heart rate comes back.
+    if (lost && !pulseLost) signal('stage');
+    pulseLost = lost;
+  } else if (lost) {
     // No banner: the band and AUTO tiles already show it.
     Vibration.vibrate();
     Sentry.logger.info('auto: off', { reason: 'no heart rate' });
@@ -475,13 +584,13 @@ function runAuto(now: number) {
   }
   if (state.speed === 0 || state.wanted !== null) return;
   if (autoSpeed !== null && Math.abs(state.speed - autoSpeed) > 0.3) {
-    stopAuto('Prędkość zmieniono na bieżni. Prędkość automatyczna wyłączona.');
+    stopAuto('Prędkość zmieniono na bieżni.');
     return;
   }
   if (now - autoAt < AUTO_INTERVAL) return;
   autoAt = now;
   const next = clampSpeed(nextAutoSpeed({
-    speed: state.speed, samples: hrSamples, now, target: state.targetHr, limit: state.limit,
+    speed: state.speed, samples: hrSamples, now, target: targetHr, limit,
   }), state.range);
   if (Math.abs(next - state.speed) < 0.05) return;
   autoSpeed = next;
@@ -524,17 +633,13 @@ function onTreadmillData(bytes: number[]) {
   // Breaks within one workout: a pause up to 30 minutes, a dropout up to 5, a stop up to 1.
   const longestBreak = state.paused ? 1_800_000 : speed > 0 ? 300_000 : 60_000;
   if (state.workout && now - lastMovingAt > longestBreak) finishWorkout();
+  // Only START in the app: a belt started on the console must not speed up by itself.
+  const byApp = speed > 0 && !wasMoving && (state.pending === 'start' || (state.starting && !state.pending));
   if (speed > 0) {
     lastMovingAt = now;
     if (!wasMoving) {
       autoAt = now;
       set({ paused: false });
-      // Only for START in the app: a belt started on the console or after a pause must not speed up by itself.
-      const started = state.pending === 'start' || (state.starting && !state.pending);
-      if (started && !state.workout && state.startSpeed) {
-        setSpeed(state.startSpeed);
-        boost = { speed: state.startSpeed, at: now, tries: 0, stuckAt: null };
-      }
     }
     if (state.starting || state.pending === 'start') set({ starting: false, pending: null });
   } else if (wasMoving) {
@@ -544,7 +649,9 @@ function onTreadmillData(bytes: number[]) {
   if (boost) pushStartSpeed(speed, now);
 
   if (!state.workout && speed === 0) rest ??= data;
-  const workout = state.workout ?? (speed > 0 ? newWorkout(now, state.devices.treadmill?.kcalSteps) : null);
+  const fresh = !state.workout;
+  const workout = state.workout
+    ?? (speed > 0 ? newWorkout(now, state.devices.treadmill?.kcalSteps, (byApp && state.plan) || undefined) : null);
   if (workout) {
     if (!state.workout) keepAlive(true);
     // Without this a treadmill switched off at the end would keep the Android service running.
@@ -569,10 +676,13 @@ function onTreadmillData(bytes: number[]) {
     }
     offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
     set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });
+    if (byApp) started(next, fresh);
+    else if (fresh && state.plan) set({ message: 'Etapy ruszają tylko po START w aplikacji.' });
     checkGoal(next);
+    followPlan(speed < (before.speed ?? 0) && state.wanted === null);
     if (now - shownAt >= 2000) {
       shownAt = now;
-      showWorkout(next, state.clockStart, speed, state.hr);
+      showWorkout(state.workout!, state.clockStart, speed, state.hr);
     }
     if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
   }
@@ -628,7 +738,9 @@ function finishWorkout() {
   persistWorkout();
   offsets = [];
   // A start cancelled before the belt moved leaves the goal for the next one.
-  if (state.workout) set({ goal: null, goalReached: false });
+  if (state.workout) set({ goal: null, goalReached: false, plan: state.workout.plan ? null : state.plan });
+  held = null;
+  warned = -1;
   set({ workout: null, clockStart: null, paused: false });
   keepAlive(false);
 }
