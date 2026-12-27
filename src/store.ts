@@ -168,7 +168,7 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
 
 export function choose(role: Role, { id, name }: SavedDevice) {
   if (state.devices[role]?.id !== id) forget(role);
-  setSettings({ devices: { ...state.devices, [role]: { id, name } } });
+  setSettings({ devices: { ...state.devices, [role]: { ...state.devices[role], id, name } } });
   connect(role);
 }
 
@@ -513,22 +513,28 @@ function onTreadmillData(bytes: number[]) {
   if (boost) pushStartSpeed(speed, now);
 
   if (!state.workout && speed === 0) rest ??= data;
-  const workout = state.workout ?? (speed > 0 ? newWorkout(now) : null);
+  const workout = state.workout ?? (speed > 0 ? newWorkout(now, state.devices.treadmill?.kcalSteps) : null);
   if (workout) {
     if (!state.workout) keepAlive(true);
     // Without this a treadmill switched off at the end would keep the Android service running.
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
     const next = addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
-    if (next.kcalMetres !== workout.kcalMetres) {
-      // How evenly the treadmill counts calories. The number of calories stays on the phone.
+    if (next.kcalSteps !== workout.kcalSteps) {
+      const { treadmill } = state.devices;
+      if (treadmill) setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, kcalSteps: next.kcalSteps } } });
+    }
+    if (data.kcal !== before.kcal) {
+      // By how much, not how many: the calories stay on the phone.
       Sentry.logger.info('treadmill: kcal step', {
-        metres: Math.round(next.kcalMetres.at(-1)! * 10) / 10, speed, with_distance: data.distance !== before.distance,
+        kcal: (data.kcal ?? 0) - (before.kcal ?? 0), metres: Math.round(workout.sinceKcal), speed, seconds,
+        learned: next.kcalSteps !== workout.kcalSteps,
       });
     }
     if (speed === 0 && offsets.length > 30) {
-      // Close to 1000 the clock is exact, close to 0 it can be half a second off.
-      Sentry.logger.info('treadmill: clock', { spread_ms: Math.max(...offsets) - Math.min(...offsets) });
+      // Close to 1000 the clock is exact, close to 0 it can be half a second off. The treadmill clock stops before the belt.
+      const steady = offsets.slice(0, -15);
+      Sentry.logger.info('treadmill: clock', { spread_ms: Math.max(...steady) - Math.min(...steady) });
     }
     offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
     set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });

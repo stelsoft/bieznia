@@ -444,3 +444,26 @@ test('the lock screen gets the workout, with a clock that runs and stops by itse
     at.mock.restore();
   }
 });
+
+test('the way the treadmill counts calories is kept for the next workout', () => {
+  let time = 0;
+  const at = mock.method(Date, 'now', () => time);
+  const packet = (kmh: number, kcal: number) => {
+    time += 1000;
+    receive('2acd', [0x80, 0, (kmh * 100) & 0xff, (kmh * 100) >> 8, kcal & 0xff, kcal >> 8, 0, 0, 0]);
+  };
+  try {
+    time = new Date().getTime() + 2 * 86_400_000;
+    packet(0, 0);
+    for (let s = 0; s < 40; s++) packet(3.6, 6 * Math.floor(s / 20));
+    assert.deepEqual(store.useStore().devices.treadmill!.kcalSteps!.at(-1), { kcal: 6, metres: 21 });
+    store.stop();
+    answer(HALT, OK);
+    packet(0, 6);
+    assert.equal(store.useStore().workout, null);
+    packet(3.6, 0);
+    assert.equal(store.useStore().workout!.kcalSteps.at(-1)!.kcal, 6);
+  } finally {
+    at.mock.restore();
+  }
+});

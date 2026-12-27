@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import { requireOptionalNativeModule } from 'expo';
-import { decimal } from './format';
+import { calories, decimal } from './format';
 import type { Workout } from './training';
 
 /** modules/live-workout: the workout on the lock screen of the iPhone. */
@@ -30,7 +30,7 @@ export function showWorkout(workout: Workout, clockStart: number | null, speed: 
       stopped: clockStart === null ? start + workout.duration * 1000 : null,
       speed: decimal(speed),
       distance: decimal(workout.distance / 1000, 2),
-      kcal: decimal(workout.kcal),
+      kcal: calories(workout.kcal),
       heart: hr === null ? '--' : String(hr),
     });
   } catch (e) {

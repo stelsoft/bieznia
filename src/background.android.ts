@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 import Service from 'react-native-background-actions';
-import { clock, decimal } from './format';
+import { calories, clock, decimal } from './format';
 import type { Workout } from './training';
 
 let on = false;
@@ -30,7 +30,7 @@ export function showWorkout(workout: Workout, _clockStart: number | null, speed:
   Service.updateNotification({
     taskTitle: `${clock(workout.duration)}  ·  ${decimal(speed)} km/h`,
     taskDesc: [
-      `${decimal(workout.distance / 1000, 2)} km`, `${decimal(workout.kcal)} kcal`, ...(hr === null ? [] : [`tętno ${hr}`]),
+      `${decimal(workout.distance / 1000, 2)} km`, `${calories(workout.kcal)} kcal`, ...(hr === null ? [] : [`tętno ${hr}`]),
     ].join('  ·  '),
   }).catch(() => {}); // The service has just stopped.
 }

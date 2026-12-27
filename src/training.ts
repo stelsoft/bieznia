@@ -45,6 +45,9 @@ export function clockStart(offsets: number[]) {
   return (earliest + latest - 1000) / 2;
 }
 
+/** One change of the calorie counter: by how many, and after how many metres. */
+export type KcalStep = { kcal: number; metres: number };
+
 export type Workout = {
   startedAt: number;
   duration: number; // s
@@ -53,18 +56,19 @@ export type Workout = {
   counted: number;
   sinceCount: number;
   kcal: number;
-  /** Calories confirmed by the treadmill counter, metres since it last changed, and metres that each of the last 3 took. */
+  /** Calories confirmed by the treadmill counter, metres since it last changed, and its last 3 changes. */
   countedKcal: number;
   sinceKcal: number;
-  kcalMetres: number[];
+  kcalSteps: KcalStep[];
   hrSum: number;
   hrCount: number;
   hrMax: number;
 };
 
-export const newWorkout = (startedAt: number): Workout => ({
+/** `kcalSteps` are the ones learned from this treadmill before. */
+export const newWorkout = (startedAt: number, kcalSteps: KcalStep[] = []): Workout => ({
   startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0,
-  kcal: 0, countedKcal: 0, sinceKcal: 0, kcalMetres: [], hrSum: 0, hrCount: 0, hrMax: 0,
+  kcal: 0, countedKcal: 0, sinceKcal: 0, kcalSteps, hrSum: 0, hrCount: 0, hrMax: 0,
 });
 
 // The treadmill resets its counters on every start, so a drop means counting from zero again.
@@ -82,28 +86,33 @@ export function addToWorkout(
   const sinceCount = reset || step ? 0 : w.sinceCount + (speed / 3.6) * seconds;
   const distance = Math.max(w.distance, counted + sinceCount);
 
-  // Whole calories come from the treadmill, the tenths from the metres that the latest calories took.
+  // The treadmill counts calories in steps, of one or of several at once. The metres fill the gaps as in the steps before.
   const kcalStep = now.kcal === undefined ? 0 : gained(before.kcal, now.kcal);
   const kcalReset = (now.kcal ?? 0) < (before.kcal ?? 0);
   const countedKcal = (kcalReset ? w.kcal : w.countedKcal) + kcalStep;
   const metres = w.sinceKcal + (speed / 3.6) * seconds;
   const sinceKcal = kcalReset || kcalStep ? 0 : metres;
-  // A larger step comes after a break in the connection and says nothing about the rate.
-  const kcalMetres = kcalStep === 1 && !kcalReset ? [...w.kcalMetres.slice(-2), metres] : w.kcalMetres;
-  // The treadmill counts unevenly. The pace of the longest calorie may skip a tenth, but does not get stuck on .9.
-  const pace = kcalMetres.length ? Math.max(...kcalMetres) : 17;
-  // Rounded down, or .9 would show from .85 and stay longer than the others.
-  const tenths = now.kcal === undefined ? 0 : Math.min(9, Math.floor((sinceKcal / pace) * 10)) / 10;
+  // The first number and the one after a break in the connection say nothing about the pace.
+  const steady = before.kcal !== undefined && !kcalReset && seconds > 0 && seconds < 5;
+  const kcalSteps = kcalStep && steady ? [...w.kcalSteps.slice(-2), { kcal: kcalStep, metres }] : w.kcalSteps;
+  const total = (key: keyof KcalStep) => kcalSteps.reduce((sum, step) => sum + step[key], 0);
+  const pace = kcalSteps.length ? total('metres') / total('kcal') : 17;
+  const most = Math.max(1, ...kcalSteps.map((s) => s.kcal)) - 0.001;
+  // Ahead of the treadmill the number slows down instead of waiting for it.
+  const ahead = w.kcal - (countedKcal + sinceKcal / pace);
+  const burned = (((speed / 3.6) * seconds) / pace) * (ahead > 0.1 ? 0.5 : 1);
+  const kcal = now.kcal === undefined ? w.kcal
+    : Math.max(w.kcal, countedKcal, Math.min(countedKcal + most, w.kcal + burned));
   return {
     ...w,
     duration: w.duration + (now.elapsed !== undefined ? gained(before.elapsed, now.elapsed) : speed > 0 ? seconds : 0),
     distance,
     counted,
     sinceCount,
-    kcal: Math.max(w.kcal, countedKcal + tenths),
+    kcal,
     countedKcal,
     sinceKcal,
-    kcalMetres,
+    kcalSteps,
     hrSum: w.hrSum + (bpm ?? 0),
     hrCount: w.hrCount + (bpm ? 1 : 0),
     hrMax: Math.max(w.hrMax, bpm ?? 0),

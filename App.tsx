@@ -12,7 +12,7 @@ import {
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
-import { clock, decimal, short } from './src/format';
+import { calories, clock, decimal, short } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
@@ -158,7 +158,7 @@ function Main() {
   const distance = (
     <Stat label="Km" low={smallStats} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
   );
-  const kcal = <Stat label="Kalorie" low={smallStats} value={decimal(s.workout?.kcal ?? 0)} color={colors.kcal} />;
+  const kcal = <Stat label="Kalorie" low={smallStats} value={calories(s.workout?.kcal ?? 0)} color={colors.kcal} />;
   const heart = <Stat label="Tętno" low={smallStats} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />;
   const favorites = s.favorites.map((kmh, i) => {
     const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
@@ -762,7 +762,7 @@ function Settings({ onClose }: { onClose: () => void }) {
                   śr. {decimal((w.distance / w.duration) * 3.6)} km/h
                 </Text>
               )}
-              <Text style={[styles.result, { color: colors.kcal }]}>{decimal(w.kcal)} kcal</Text>
+              <Text style={[styles.result, { color: colors.kcal }]}>{calories(w.kcal)} kcal</Text>
               {w.hrCount > 0 && (
                 <Text style={[styles.result, { color: colors.heart }]}>
                   tętno śr. {Math.round(w.hrSum / w.hrCount)}, maks. {w.hrMax}

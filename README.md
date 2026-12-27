@@ -14,7 +14,7 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
 - Odczyt prędkości, dystansu, czasu i kalorii z bieżni, zapis treningów w telefonie.
 - Sterowanie: start, pauza, stop, 4 kafle z ulubionymi prędkościami oraz − i + z ustawianym krokiem. Przyciski zależą od stanu bieżni: START, potem PAUZA i STOP, a w pauzie WZNÓW i STOP. Naciśnięty przycisk jest zablokowany do odpowiedzi bieżni. STOP kończy trening i zeruje ekran, pauza do 30 minut nie. Zatrzymanie pilotem kończy trening po minucie.
-- Dystans co 0,01 km: między skokami licznika bieżni (np. co 0,1 km) aplikacja liczy go z prędkości. Tak samo dziesiąte części kalorii i milisekundy to wyliczenie między odczytami bieżni.
+- Dystans co 0,01 km: między skokami licznika bieżni (np. co 0,1 km) aplikacja liczy go z prędkości. Tak samo dziesiąte części kalorii i milisekundy to wyliczenie między odczytami bieżni. Aplikacja uczy się, co ile metrów i o ile kalorii skacze licznik, i zapamiętuje to dla wybranej bieżni.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
 - Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
 - Trening na ekranie blokady: Live Activity w iPhonie (iOS 16.4 lub nowszy, także Dynamic Island), powiadomienie w Androidzie. W iPhonie pojawia się, gdy aplikacja jest otwarta przy starcie taśmy.

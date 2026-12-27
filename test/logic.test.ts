@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed, shortUuid } from '../src/ftms.ts';
 import { isUpsideDown } from '../src/tilt.ts';
-import { addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, type HrSample } from '../src/training.ts';
+import { addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, type HrSample, type Workout } from '../src/training.ts';
 
 test('treadmill data: speed, distance, energy, time', () => {
   // flags 0x0484: distance + energy + elapsed; 6.50 km/h, 1234 m, 87 kcal, 725 s
@@ -81,7 +81,8 @@ test('workout follows treadmill counters, also after a reset', () => {
   w = addToWorkout(w, { distance: 110, elapsed: 66, kcal: 6 }, { speed: 6, distance: 2, elapsed: 1, kcal: 0 }, null, 1);
   assert.deepEqual(w, {
     startedAt: 0, duration: 67, distance: 112, counted: 112, sinceCount: 0,
-    kcal: 6, countedKcal: 6, sinceKcal: 0, kcalMetres: [6 / 3.6], hrSum: 250, hrCount: 2, hrMax: 130,
+    // 1.7 m took a whole calorie, so the next 1.7 m do too, up to the next one of the treadmill.
+    kcal: 6.999, countedKcal: 6, sinceKcal: 0, kcalSteps: [{ kcal: 1, metres: 6 / 3.6 }], hrSum: 250, hrCount: 2, hrMax: 130,
   });
   assert.equal(addToWorkout(newWorkout(0), {}, { speed: 3.6 }, null, 2).distance, 2);
 });
@@ -157,6 +158,35 @@ test('.9 kcal does not wait when the treadmill counts unevenly', () => {
     if (s > 60) longest = Math.max(longest, waited);
   }
   assert.ok(longest <= 3, `.9 stays ${longest} s`);
+});
+
+test('calories grow evenly also when the treadmill counts several at once', () => {
+  // Like the distance, only every 100 m. The second workout starts with what the first one learned.
+  const walk = (learned: Workout['kcalSteps']) => {
+    let w = newWorkout(0, learned);
+    let before = { kcal: 0 };
+    let same = 0;
+    let longest = 0;
+    let worst = 0;
+    const from = learned.length ? 0 : 200;
+    for (let s = 1; s <= 1200; s++) {
+      const metres = s * (5 / 3.6);
+      const now = { speed: 5, kcal: Math.floor(Math.floor(metres / 100) * 5.8) };
+      const next = addToWorkout(w, before, now, null, 1);
+      same = next.kcal === w.kcal ? same + 1 : 0;
+      if (s > from) {
+        longest = Math.max(longest, same);
+        worst = Math.max(worst, Math.abs(next.kcal - metres * 0.058));
+      }
+      [w, before] = [next, now];
+    }
+    assert.ok(longest <= 12, `stands still for ${longest} s`);
+    assert.ok(worst < 1.3, `${worst} kcal off`);
+    return w.kcalSteps;
+  };
+  const learned = walk([]);
+  assert.equal(learned.length, 3);
+  walk(learned);
 });
 
 test('the clock agrees with the treadmill, whenever its packets come', () => {
