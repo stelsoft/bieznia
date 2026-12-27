@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed, shortUuid } from '../src/ftms.ts';
 import { isUpsideDown } from '../src/tilt.ts';
-import { addToWorkout, AUTO_INTERVAL, clampSpeed, newWorkout, nextAutoSpeed, type HrSample } from '../src/training.ts';
+import { addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, type HrSample } from '../src/training.ts';
 
 test('treadmill data: speed, distance, energy, time', () => {
   // flags 0x0484: distance + energy + elapsed; 6.50 km/h, 1234 m, 87 kcal, 725 s
@@ -157,6 +157,21 @@ test('.9 kcal does not wait when the treadmill counts unevenly', () => {
     if (s > 60) longest = Math.max(longest, waited);
   }
   assert.ok(longest <= 3, `.9 stays ${longest} s`);
+});
+
+test('the clock agrees with the treadmill, whenever its packets come', () => {
+  const began = 5_000_000;
+  for (const phase of [50, 500, 950]) {
+    for (const period of [1000, 1013, 700]) {
+      const offsets: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        const at = began + phase + i * period;
+        offsets.push(at - Math.floor((at - began) / 1000) * 1000 + (i === 20 ? 3000 : 0)); // one packet is late
+      }
+      const wrong = Math.abs(clockStart(offsets) - began);
+      assert.ok(wrong <= (period === 1000 ? 500 : 250), `${phase}/${period}: ${wrong} ms`);
+    }
+  }
 });
 
 test('phone upside down: standing, leaning, on its side, flat', () => {

@@ -6,7 +6,7 @@ import { keepAlive } from './background';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
-  addToWorkout, AUTO_INTERVAL, clampSpeed, newWorkout, nextAutoSpeed, type HrSample, type Workout,
+  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, type HrSample, type Workout,
 } from './training';
 
 export type Role = 'treadmill' | 'band';
@@ -26,6 +26,8 @@ type State = Settings & {
   paused: boolean;
   /** Button waiting for the treadmill. */
   pending: 'start' | 'pause' | 'stop' | null;
+  /** When the treadmill clock showed zero, as far as the packets tell. Null while the belt stands still. */
+  clockStart: number | null;
   /** The treadmill accepted the start, but the belt does not move yet. */
   starting: boolean;
   workout: Workout | null;
@@ -43,7 +45,7 @@ let state: State = {
   scanning: false,
   found: [],
   range: ftms.DEFAULT_RANGE,
-  speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, starting: false,
+  speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, clockStart: null, starting: false,
   workout: null, message: null, upsideDown: false,
 };
 
@@ -193,7 +195,8 @@ function linkLost(role: Role) {
   // The workout stays open: after a short dropout the treadmill counters fill the gap.
   persistWorkout();
   if (state.auto) stopAuto('Utracono połączenie z bieżnią. Prędkość automatyczna wyłączona.');
-  set({ speed: 0, wanted: null, pending: null, starting: false });
+  offsets = [];
+  set({ speed: 0, wanted: null, pending: null, starting: false, clockStart: null });
 }
 
 export function scan() {
@@ -461,6 +464,7 @@ let rest: ftms.TreadmillData | undefined;
 let lastPacketAt = 0;
 let lastMovingAt = 0;
 let savedAt = 0;
+let offsets: number[] = [];
 let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
 function onTreadmillData(bytes: number[]) {
@@ -519,7 +523,12 @@ function onTreadmillData(bytes: number[]) {
         metres: Math.round(next.kcalMetres.at(-1)! * 10) / 10, speed, with_distance: data.distance !== before.distance,
       });
     }
-    set({ workout: next });
+    if (speed === 0 && offsets.length > 30) {
+      // Close to 1000 the clock is exact, close to 0 it can be half a second off.
+      Sentry.logger.info('treadmill: clock', { spread_ms: Math.max(...offsets) - Math.min(...offsets) });
+    }
+    offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
+    set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });
     if ((wasMoving && speed === 0) || now - savedAt > 30_000) persistWorkout();
   }
   if (state.auto) runAuto(now);
@@ -572,7 +581,8 @@ function finishWorkout() {
   ending = false;
   rest = data;
   persistWorkout();
-  set({ workout: null, paused: false });
+  offsets = [];
+  set({ workout: null, clockStart: null, paused: false });
   keepAlive(false);
 }
 

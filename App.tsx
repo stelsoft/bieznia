@@ -190,7 +190,7 @@ function Main() {
 
         <View style={[tall ? styles.part : styles.row, tall && styles.side]}>
           <View style={[styles.row, styles.side]}>
-            <Time key={s.workout?.startedAt} size={size} duration={s.workout?.duration ?? 0} running={moving} />
+            <Time key={s.workout?.startedAt} size={size} duration={s.workout?.duration ?? 0} start={s.clockStart} />
             <Stat label="Km" size={size} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
           </View>
           <View style={[styles.row, styles.side]}>
@@ -325,26 +325,22 @@ function Device({ role, label, onPress }: { role: Role; label: string; onPress: 
 
 type Size = 'small' | 'tall' | 'big';
 
-// The treadmill sends a second about when it already shows the next one.
-const LEAD = 1;
-
-/** The treadmill counts whole seconds. In between, this clock runs by itself, but never past the next second. */
-function Time({ duration, running, size }: { duration: number; running: boolean; size: Size }) {
+/** The treadmill counts whole seconds. In between, this clock runs by itself, but stops soon after the packets do. */
+function Time({ duration, start, size }: { duration: number; start: number | null; size: Size }) {
   const [shown, setShown] = useState(duration);
   useEffect(() => {
-    const from = Date.now();
-    const update = () => {
-      // The Android service keeps timers running in the background, where nobody sees the clock.
-      if (AppState.currentState !== 'active') return;
-      setShown((was) => Math.max(was, duration + LEAD + Math.min(0.999, (Date.now() - from) / 1000)));
-    };
-    if (!running) {
+    if (start === null) {
       setShown(duration);
       return;
     }
+    const update = () => {
+      // The Android service keeps timers running in the background, where nobody sees the clock.
+      if (AppState.currentState !== 'active') return;
+      setShown((was) => Math.max(was, Math.min((Date.now() - start) / 1000, duration + 1.999)));
+    };
     const timer = setInterval(update, 47);
     return () => clearInterval(timer);
-  }, [duration, running]);
+  }, [duration, start]);
   const hour = useHour();
   return (
     <Stat label="Czas" note={size === 'small' ? undefined : hour} size={size} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />

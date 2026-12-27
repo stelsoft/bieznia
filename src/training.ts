@@ -33,6 +33,18 @@ export function nextAutoSpeed(p: {
   return Math.max(Math.min(p.speed + delta, p.limit), p.speed - 1);
 }
 
+/**
+ * The moment at which the treadmill clock showed zero, from arrival times of packets less the whole seconds they carry.
+ * Each packet comes up to a second after its second began, so the start lies between the latest one less a second and the earliest.
+ */
+export function clockStart(offsets: number[]) {
+  const sorted = [...offsets].sort((a, b) => a - b);
+  const earliest = sorted[0];
+  // The top tenth may be packets that Bluetooth held up.
+  const latest = Math.min(sorted[Math.floor((sorted.length - 1) * 0.9)], earliest + 1000);
+  return (earliest + latest - 1000) / 2;
+}
+
 export type Workout = {
   startedAt: number;
   duration: number; // s
