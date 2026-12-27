@@ -363,7 +363,7 @@ function Stat({ label, note, size, value, small, color = colors.text }: {
     <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}${note ? `, godzina ${note}` : ''}`}>
       <View style={note ? styles.labelRow : null}>
         <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-        {note && <Text style={styles.label}>{note}</Text>}
+        {note && <Text style={styles.note}>{note}</Text>}
       </View>
       <View style={styles.statRow}>
         <Text style={[styles.statValue, size !== 'small' && styles.statValueTall, size === 'big' && styles.statValueBig, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
@@ -738,7 +738,8 @@ const styles = StyleSheet.create({
   chip: { flex: 1, minHeight: 52, padding: 6 },
   chipText: { color: colors.text, fontSize: 17, fontFamily: fonts.bold },
   label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
-  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignSelf: 'stretch', paddingHorizontal: 12 },
+  note: { color: colors.muted, fontSize: 24, lineHeight: 26, fontFamily: fonts.bold },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', paddingHorizontal: 12 },
   message: { backgroundColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
   stat: { flex: 1, paddingVertical: 6, paddingHorizontal: 2 },
