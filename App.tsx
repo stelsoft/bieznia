@@ -236,6 +236,16 @@ function Main() {
       {`${landscape ? 'Cel' : 'AUTO: cel'} ${s.targetHr}, limit ${short(s.limit)}`}
     </Text>
   );
+  const devices = (
+    <Tile
+      style={[styles.chip, devicesOpen && styles.raised]} label={devicesOpen ? 'Zamknij' : 'Urządzenia'}
+      onPress={() => setDevicesOpen(!devicesOpen)}
+    >
+      <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>
+        {devicesOpen ? 'Zamknij' : 'Urządzenia'}
+      </Text>
+    </Tile>
+  );
   const settings = (
     <Tile style={styles.chip} label="Ustawienia" onPress={() => setSheet('settings')}>
       <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>Ustawienia</Text>
@@ -279,7 +289,8 @@ function Main() {
             <View style={[styles.fill, styles.wide]}>
               {kcal}
               {heart}
-              {!now && <View style={[styles.row, styles.menuLow]}>{settings}</View>}
+              {!now && <View style={[styles.row, styles.menuLow]}>{devices}{settings}</View>}
+              {!now && <DevicesMenu upwards open={devicesOpen} onPress={setSheet} />}
             </View>
             <View style={styles.fill}>
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
@@ -292,14 +303,7 @@ function Main() {
           {now ? <StagePanel low={low} /> : (
             <View style={[styles.row, low ? styles.menuLow : styles.menu]}>
               {auto}
-              <Tile
-                style={[styles.chip, devicesOpen && styles.raised]} label={devicesOpen ? 'Zamknij' : 'Urządzenia'}
-                onPress={() => setDevicesOpen(!devicesOpen)}
-              >
-                <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>
-                  {devicesOpen ? 'Zamknij' : 'Urządzenia'}
-                </Text>
-              </Tile>
+              {devices}
               {settings}
             </View>
           )}
@@ -442,20 +446,14 @@ function useLink(role: Role) {
   };
 }
 
-/** Both devices, each with its own list to choose from. */
-function Devices() {
-  const [picking, setPicking] = useState<Role | null>(null);
-  return (
-    <View style={styles.row}>
-      <Device role="treadmill" label="Bieżnia" onPress={setPicking} />
-      <Device role="band" label="Opaska" onPress={setPicking} />
-      {picking && <Picker role={picking} onClose={() => setPicking(null)} />}
-    </View>
-  );
-}
-
 /** Unfolds from the menu over the measurements. The main buttons stay free. */
-function DevicesMenu({ open, low, onPress }: { open: boolean; low: boolean; onPress: (role: Role) => void }) {
+function DevicesMenu({ open, low, upwards, onPress }: {
+  open: boolean;
+  low?: boolean;
+  /** From a menu at the bottom, on a phone on its side. */
+  upwards?: boolean;
+  onPress: (role: Role) => void;
+}) {
   const [shown, setShown] = useState(open);
   const [unfolded] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -469,34 +467,30 @@ function DevicesMenu({ open, low, onPress }: { open: boolean; low: boolean; onPr
     return () => animation.stop();
   }, [open, unfolded]);
   if (!shown) return null;
+  const place = upwards ? styles.devicesMenuUp : low ? styles.devicesMenuLow : styles.devicesMenuDown;
   const between = (from: string | number, to: string | number) =>
     unfolded.interpolate({ inputRange: [0, 1], outputRange: [from, to] as string[] });
   return (
     <Animated.View
-      style={[styles.row, styles.devicesMenu, low && styles.devicesMenuLow, {
+      style={[styles.row, styles.devicesMenu, place, {
         opacity: unfolded.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
-        transform: [{ perspective: 600 }, { rotateX: between('-90deg', '0deg') }, { scaleX: between(0.35, 1) }],
+        transform: [{ perspective: 600 }, { rotateX: between(upwards ? '90deg' : '-90deg', '0deg') }, { scaleX: between(0.35, 1) }],
       }]}
     >
-      <Device raised role="treadmill" label="Bieżnia" onPress={onPress} />
-      <Device raised role="band" label="Opaska" onPress={onPress} />
+      <Device role="treadmill" label="Bieżnia" onPress={onPress} />
+      <Device role="band" label="Opaska" onPress={onPress} />
     </Animated.View>
   );
 }
 
-function Device({ role, label, raised, onPress }: {
-  role: Role;
-  label: string;
-  raised?: boolean;
-  onPress: (role: Role) => void;
-}) {
-  const { link, status, color } = useLink(role);
+function Device({ role, label, onPress }: { role: Role; label: string; onPress: (role: Role) => void }) {
+  const { link, status } = useLink(role);
   return (
-    <Tile style={[styles.device, raised && styles.raised]} label={`${label}: ${status}`} onPress={() => onPress(role)}>
+    <Tile style={[styles.device, styles.raised]} label={`${label}: ${status}`} onPress={() => onPress(role)}>
       <Text style={styles.chipText}>{label}</Text>
       <View style={styles.busyRow}>
-        {link === 'connecting' && <ActivityIndicator size="small" color={colors.muted} />}
-        <Text style={[styles.label, { color: raised ? colors.text : color }]}>{status}</Text>
+        {link === 'connecting' && <ActivityIndicator size="small" color={colors.text} />}
+        <Text style={[styles.label, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>{status}</Text>
       </View>
     </Tile>
   );
@@ -1020,7 +1014,6 @@ function Settings({ onClose }: { onClose: () => void }) {
       <FlatList
         ListHeaderComponent={
           <View style={styles.settings}>
-            <Devices />
             <View style={styles.row}>
               <Setting
                 label="Cel tętna" unit="ud./min" value={String(s.targetHr)} color={colors.heart}
@@ -1186,8 +1179,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.raised, borderColor: colors.raisedEdge,
     boxShadow: '0 12px 22px rgba(0,0,0,0.75), inset 0 2px 0 rgba(255,255,255,0.35), inset 0 -5px 0 rgba(0,0,0,0.3)',
   },
-  devicesMenu: { position: 'absolute', top: 68, left: 0, right: 0, height: 92, transformOrigin: 'top' },
-  devicesMenuLow: { top: 58, height: 76 },
+  devicesMenu: { position: 'absolute', left: 0, right: 0 },
+  devicesMenuDown: { top: 68, height: 92, transformOrigin: 'top' },
+  devicesMenuLow: { top: 58, height: 76, transformOrigin: 'top' },
+  devicesMenuUp: { bottom: 56, height: 76, transformOrigin: 'bottom' },
   strip: { flexDirection: 'row', height: 28, gap: 14, paddingHorizontal: 8, borderRadius: 12 },
   stripText: { flexShrink: 1, color: colors.muted, fontSize: 13, fontFamily: fonts.medium },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
