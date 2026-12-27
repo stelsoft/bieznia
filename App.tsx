@@ -8,6 +8,7 @@ import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  type GestureResponderEvent,
 } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -239,7 +240,7 @@ function Main() {
   const devices = (
     <Tile
       style={[styles.chip, devicesOpen && styles.raised]} label={devicesOpen ? 'Zamknij' : 'Urządzenia'}
-      onPress={() => setDevicesOpen(!devicesOpen)}
+      onTouchStart={keepOpen} onPress={() => setDevicesOpen(!devicesOpen)}
     >
       <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>
         {devicesOpen ? 'Zamknij' : 'Urządzenia'}
@@ -261,6 +262,8 @@ function Main() {
         setTouches((n) => n + 1);
         return false;
       }}
+      // A touch next to the unfolded buttons folds them and still does its own job. Touches in the open sheets bubble up here too.
+      onTouchStart={() => !sheet && setDevicesOpen(false)}
     >
       {/* New keys after a rotation: the native layout engine keeps stale sizes in views it has already measured. */}
       {landscape ? (
@@ -397,7 +400,7 @@ function MainButton({ label, color, busy, disabled, onPress }: {
   );
 }
 
-function Tile({ label, always, repeat, selected, busy, disabled, style, onPress, children }: {
+function Tile({ label, always, repeat, selected, busy, disabled, style, onTouchStart, onPress, children }: {
   label: string;
   /** Works on a dimmed screen too. */
   always?: boolean;
@@ -407,6 +410,7 @@ function Tile({ label, always, repeat, selected, busy, disabled, style, onPress,
   busy?: boolean;
   disabled?: boolean;
   style?: React.ComponentProps<typeof View>['style'];
+  onTouchStart?: (e: GestureResponderEvent) => void;
   onPress: () => void;
   children: React.ReactNode;
 }) {
@@ -421,7 +425,7 @@ function Tile({ label, always, repeat, selected, busy, disabled, style, onPress,
     <Pressable
       onLongPress={repeat ? () => press(250) : undefined} onPressOut={release}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, busy, disabled }}
-      disabled={disabled}
+      disabled={disabled} onTouchStart={onTouchStart}
       onPress={() => {
         if (always || !wakingTouch) onPress();
         wakingTouch = false;
@@ -445,6 +449,8 @@ function useLink(role: Role) {
     color: noPulse ? colors.auto : link === 'on' ? colors.start : colors.muted,
   };
 }
+
+const keepOpen = (e: GestureResponderEvent) => e.stopPropagation();
 
 /** Unfolds from the menu over the measurements. The main buttons stay free. */
 function DevicesMenu({ open, low, upwards, onPress }: {
@@ -471,6 +477,7 @@ function DevicesMenu({ open, low, upwards, onPress }: {
   const between = (from: number, to: number) => unfolded.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
   return (
     <Animated.View
+      onTouchStart={keepOpen}
       style={[styles.row, styles.devicesMenu, place, {
         opacity: unfolded.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
         // Flat on purpose: iOS sorts 3D layers by depth, so a tilted one flickers through the tiles under it.
