@@ -468,13 +468,13 @@ function DevicesMenu({ open, low, upwards, onPress }: {
   }, [open, unfolded]);
   if (!shown) return null;
   const place = upwards ? styles.devicesMenuUp : low ? styles.devicesMenuLow : styles.devicesMenuDown;
-  const between = (from: string | number, to: string | number) =>
-    unfolded.interpolate({ inputRange: [0, 1], outputRange: [from, to] as string[] });
+  const between = (from: number, to: number) => unfolded.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
   return (
     <Animated.View
       style={[styles.row, styles.devicesMenu, place, {
         opacity: unfolded.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
-        transform: [{ perspective: 600 }, { rotateX: between(upwards ? '90deg' : '-90deg', '0deg') }, { scaleX: between(0.35, 1) }],
+        // Flat on purpose: iOS sorts 3D layers by depth, so a tilted one flickers through the tiles under it.
+        transform: [{ scaleY: between(0, 1) }, { scaleX: between(0.35, 1) }],
       }]}
     >
       <Device role="treadmill" label="Bieżnia" onPress={onPress} />
