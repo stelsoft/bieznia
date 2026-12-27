@@ -1,5 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
-import type { KcalStep, Workout } from './training';
+import type { Goal, KcalStep, Workout } from './training';
 
 export type SavedDevice = { id: string; name: string; /** How this treadmill counts calories. */ kcalSteps?: KcalStep[] };
 export type Settings = {
@@ -17,6 +17,8 @@ export type Settings = {
   dimAfter: number;
   /** By how much the phone brightness goes down, %. */
   dimLevel: number;
+  /** Saved goals to choose from before a workout. */
+  trainings: Goal[];
 };
 
 const settingsFile = new File(Paths.document, 'settings.json');

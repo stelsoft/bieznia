@@ -6,17 +6,18 @@ Aplikacja na iOS i Androida (Expo, React Native) do bieżni Thunder RACE-BLUE i 
 |---|---|---|
 | <img src="docs/predkosci.png" width="240" alt="Kafle 3, 4, 5 i 6 km/h, wybrane 5"> | <img src="docs/auto.png" width="240" alt="Tryb AUTO utrzymuje tętno 120"> | <img src="docs/ustawienia.png" width="240" alt="Cel tętna, limit AUTO i ulubione prędkości"> |
 
-| Pauza | Brak tętna |
-|---|---|
-| <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Pasek stanu pokazuje brak tętna, AUTO niedostępne"> |
+| Pauza | Brak tętna | Cel |
+|---|---|---|
+| <img src="docs/pauza.png" width="240" alt="Trening wstrzymany, przycisk Wznów"> | <img src="docs/brak-tetna.png" width="240" alt="Pasek stanu pokazuje brak tętna, AUTO niedostępne"> | <img src="docs/cel.png" width="240" alt="Osiągnięty cel 5 minut: kafel czasu jest podświetlony"> |
 
 Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
 - Odczyt prędkości, dystansu, czasu i kalorii z bieżni, zapis treningów w telefonie.
-- Sterowanie: start, pauza, stop, 4 kafle z ulubionymi prędkościami oraz − i + z ustawianym krokiem. Przyciski zależą od stanu bieżni: START, potem PAUZA i STOP, a w pauzie WZNÓW i STOP. Naciśnięty przycisk jest zablokowany do odpowiedzi bieżni. STOP kończy trening i zeruje ekran, pauza do 30 minut nie. Zatrzymanie pilotem kończy trening po minucie.
+- Sterowanie: start, pauza, stop, 4 kafle z ulubionymi prędkościami oraz − i + z ustawianym krokiem. Przyciski zależą od stanu bieżni: START i CEL, potem PAUZA i STOP, a w pauzie WZNÓW i STOP. Naciśnięty przycisk jest zablokowany do odpowiedzi bieżni. STOP kończy trening i zeruje ekran, pauza do 30 minut nie. Zatrzymanie pilotem kończy trening po minucie.
 - Dystans co 0,01 km: między skokami licznika bieżni (np. co 0,1 km) aplikacja liczy go z prędkości. Tak samo dziesiąte części kalorii i milisekundy to wyliczenie między odczytami bieżni. Aplikacja uczy się, co ile metrów i o ile kalorii skacze licznik, i zapamiętuje to dla wybranej bieżni.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
-- Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
+- Cel: czas, dystans albo kalorie na jeden trening. Wybierasz go przyciskiem CEL przed startem: jeden z zapisanych w ustawieniach treningów albo dowolną wartość. Po osiągnięciu celu kafel miga i słychać sygnał, także w trybie cichym i w tle, a trening trwa dalej.
+- Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, własne treningi, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
 - Trening na ekranie blokady: Live Activity w iPhonie (iOS 16.4 lub nowszy, także Dynamic Island), powiadomienie w Androidzie. W iPhonie pojawia się, gdy aplikacja jest otwarta przy starcie taśmy.
 - Układ pionowy i poziomy. Przyciski (jaśniejsze, z obwódką) są rozdzielone odczytami, żeby trudniej było nacisnąć nie ten.
 
@@ -76,5 +77,6 @@ Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`:
 - `src/sentry.ts`: konfiguracja Sentry
 - `src/background.android.ts`: usługa Androida na czas treningu i jej powiadomienie
 - `src/background.ts`, `modules/live-workout`, `targets/workout`: trening na ekranie blokady iPhone'a
+- `src/alert.ts`, `assets/goal.wav`: dźwięk po osiągnięciu celu
 - `src/storage.ts`: ustawienia i treningi na dysku
 - `App.tsx`: interfejs

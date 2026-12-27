@@ -65,6 +65,18 @@ export type Workout = {
   hrMax: number;
 };
 
+/** What to reach in one workout, in the units of `Workout`. */
+export type Goal = { kind: 'duration' | 'distance' | 'kcal'; value: number };
+
+export const GOAL_KINDS = ['duration', 'distance', 'kcal'] as const;
+const GOAL_STEPS = { duration: 60, distance: 100, kcal: 10 };
+export const FIRST_GOALS = { duration: 1800, distance: 3000, kcal: 200 };
+
+export const movedGoal = ({ kind, value }: Goal, direction: 1 | -1): Goal => {
+  const step = GOAL_STEPS[kind];
+  return { kind, value: Math.min(step * 600, Math.max(step, value + direction * step)) };
+};
+
 /** `kcalSteps` are the ones learned from this treadmill before. */
 export const newWorkout = (startedAt: number, kcalSteps: KcalStep[] = []): Workout => ({
   startedAt, duration: 0, distance: 0, counted: 0, sinceCount: 0,

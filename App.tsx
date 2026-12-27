@@ -7,15 +7,16 @@ import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  ActivityIndicator, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
-import { calories, clock, decimal, short } from './src/format';
+import { calories, clock, decimal, GOALS, goalText, short } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
+import { FIRST_GOALS, GOAL_KINDS, movedGoal, type Goal } from './src/training';
 
 const BLUETOOTH: Partial<Record<BleState, string>> = {
   [BleState.Off]: 'Bluetooth jest wyłączony. Włącz go w Ustawieniach.',
@@ -73,7 +74,7 @@ export default function App() {
 
 function Main() {
   const s = useStore();
-  const [sheet, setSheet] = useState<'devices' | 'settings' | null>(null);
+  const [sheet, setSheet] = useState<'devices' | 'settings' | 'goal' | null>(null);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const { flip, top, bottom, left, right } = useFlip();
@@ -97,13 +98,13 @@ function Main() {
   const [dimmed, setDimmed] = useState(false);
   const [touches, setTouches] = useState(0);
   const dimAfter = s.keepAwake && !sheet ? s.dimAfter : 0;
-  // Every touch and every new message lights the screen up again.
+  // Every touch, every new message and the goal reached light the screen up again.
   useEffect(() => {
     setDimmed(false);
     if (!dimAfter) return;
     const timer = setTimeout(() => setDimmed(AppState.currentState === 'active'), dimAfter * 1000);
     return () => clearTimeout(timer);
-  }, [dimAfter, touches, message]);
+  }, [dimAfter, touches, message, s.goalReached]);
   // iOS changes the brightness of the whole phone, so other apps must get the previous one back.
   useEffect(() => {
     const listener = AppState.addEventListener('change', () => setTouches((n) => n + 1));
@@ -143,22 +144,42 @@ function Main() {
       )}
       <Hour style={landscape ? styles.side : styles.hour} />
       {/* STOP waits only for its own answer, never for the one to another button. */}
-      {(running || s.paused) && (
+      {running || s.paused ? (
         <MainButton
           label="Stop" color={colors.stop} busy={s.pending === 'stop'}
           disabled={!connected || s.pending === 'stop'} onPress={store.stop}
         />
+      ) : (
+        <Tile
+          style={styles.main} label={`Cel: ${s.goal ? goalText(s.goal) : 'brak'}`}
+          disabled={s.pending !== null} onPress={() => setSheet('goal')}
+        >
+          <Text style={[styles.mainText, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit>CEL</Text>
+          {s.goal && <Text style={styles.goalNote} numberOfLines={1} adjustsFontSizeToFit>{goalText(s.goal)}</Text>}
+        </Tile>
       )}
     </>
   );
   const smallStats = low && !!message;
+  const goalOf = (kind: Goal['kind']) => (s.goal?.kind === kind
+    ? { goal: GOALS[kind].text(s.goal.value), reached: s.goalReached } : undefined);
   const time = (
-    <Time key={s.workout?.startedAt} low={smallStats} duration={s.workout?.duration ?? 0} start={s.clockStart} />
+    <Time
+      key={s.workout?.startedAt} low={smallStats} duration={s.workout?.duration ?? 0} start={s.clockStart}
+      {...goalOf('duration')}
+    />
   );
   const distance = (
-    <Stat label="Km" low={smallStats} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance} />
+    <Stat
+      label="Km" low={smallStats} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance}
+      {...goalOf('distance')}
+    />
   );
-  const kcal = <Stat label="Kalorie" low={smallStats} value={calories(s.workout?.kcal ?? 0)} color={colors.kcal} />;
+  const kcal = (
+    <Stat
+      label="Kalorie" low={smallStats} value={calories(s.workout?.kcal ?? 0)} color={colors.kcal} {...goalOf('kcal')}
+    />
+  );
   const heart = <Stat label="Tętno" low={smallStats} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />;
   const favorites = s.favorites.map((kmh, i) => {
     const active = moving && Math.abs((s.wanted ?? s.speed) - kmh) < 0.05;
@@ -283,6 +304,7 @@ function Main() {
           <Devices />
         </Sheet>
       )}
+      {sheet === 'goal' && <GoalSheet onClose={() => setSheet(null)} />}
       {sheet === 'settings' && <Settings onClose={() => setSheet(null)} />}
     </View>
   );
@@ -394,7 +416,13 @@ function Status({ role, label }: { role: Role; label: string }) {
 }
 
 /** The treadmill counts whole seconds. In between, this clock runs by itself, but stops soon after the packets do. */
-function Time({ duration, start, low }: { duration: number; start: number | null; low: boolean }) {
+function Time({ duration, start, ...stat }: {
+  duration: number;
+  start: number | null;
+  low: boolean;
+  goal?: string;
+  reached?: boolean;
+}) {
   const [shown, setShown] = useState(duration);
   useEffect(() => {
     if (start === null) {
@@ -410,7 +438,9 @@ function Time({ duration, start, low }: { duration: number; start: number | null
     return () => clearInterval(timer);
   }, [duration, start]);
   return (
-    <Stat label="Czas" low={low} value={clock(shown)} small={String(Math.floor((shown % 1) * 1000)).padStart(3, '0')} />
+    <Stat
+      {...stat} label="Czas" value={clock(shown)} small={String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}
+    />
   );
 }
 
@@ -430,20 +460,37 @@ function Hour({ style }: { style: React.ComponentProps<typeof View>['style'] }) 
   );
 }
 
-function Stat({ label, low, value, small, color = colors.text }: {
+function Stat({ label, low, value, small, goal, reached, color = colors.text }: {
   label: string;
   low: boolean;
   value: string;
   /** Under the middle of the value. */
   small?: string;
+  goal?: string;
+  /** Blinks from now on. */
+  reached?: boolean;
   color?: string;
 }) {
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    if (!reached) return;
+    setLit(true);
+    const timer = setInterval(() => setLit((was) => !was), 500);
+    return () => {
+      clearInterval(timer);
+      setLit(false);
+    };
+  }, [reached]);
+  const dark = lit && { color: colors.background };
   return (
-    <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
+    <View
+      style={[styles.tile, styles.stat, lit && { backgroundColor: color }]} accessible
+      accessibilityLabel={`${label}: ${value}${goal ? `, cel ${goal}${reached ? ' osiągnięty' : ''}` : ''}`}
+    >
+      <Text style={[styles.label, dark]} numberOfLines={1} adjustsFontSizeToFit>{goal ? `${label} · cel ${goal}` : label}</Text>
       <View style={styles.statRow}>
-        <Text style={[styles.statValue, low && styles.statValueLow, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-        {small && <Text style={[styles.label, styles.statSmall]}>{small}</Text>}
+        <Text style={[styles.statValue, low && styles.statValueLow, { color }, dark]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        {small && <Text style={[styles.label, styles.statSmall, dark]}>{small}</Text>}
       </View>
     </View>
   );
@@ -601,6 +648,61 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
   );
 }
 
+/** A saved training or a value for this one workout. */
+function GoalSheet({ onClose }: { onClose: () => void }) {
+  const { goal, trainings } = useStore();
+  // Kept here, because a rotation mounts the content of the sheet again.
+  const [values, setValues] = useState(goal ? { ...FIRST_GOALS, [goal.kind]: goal.value } : FIRST_GOALS);
+  const choose = (next: Goal | null) => {
+    store.setGoal(next);
+    onClose();
+  };
+  return (
+    <Sheet title="Cel treningu" onClose={onClose}>
+      <ScrollView contentContainerStyle={styles.settings}>
+        {goal && (
+          <Tile style={styles.actionLow} label={`Usuń cel ${goalText(goal)}`} onPress={() => choose(null)}>
+            <Text style={styles.actionText}>Bez celu</Text>
+          </Tile>
+        )}
+        <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
+        {trainings.length ? (
+          <View style={[styles.row, styles.wrap]}>
+            {trainings.map((training, i) => (
+              <Tile
+                key={i} style={styles.training} label={`${GOALS[training.kind].label} ${goalText(training)}`}
+                onPress={() => choose(training)}
+              >
+                <Text style={styles.label}>{GOALS[training.kind].label}</Text>
+                <Text style={[styles.actionText, { color: GOAL_COLORS[training.kind] }]}>{goalText(training)}</Text>
+              </Tile>
+            ))}
+          </View>
+        ) : <Text style={styles.hint}>Treningi dodasz w ustawieniach.</Text>}
+        <Text style={styles.section} accessibilityRole="header">Tylko na ten raz</Text>
+        {GOAL_KINDS.map((kind) => {
+          const own = { kind, value: values[kind] };
+          return (
+            <View key={kind} style={styles.row}>
+              <GoalSetting goal={own} onChange={(direction) => setValues((was) => ({
+                ...was, [kind]: movedGoal({ kind, value: was[kind] }, direction).value,
+              }))} />
+              <Tile style={styles.pick} label={`Ustaw cel ${goalText(own)}`} onPress={() => choose(own)}>
+                <Text style={styles.chipText}>Ustaw</Text>
+              </Tile>
+            </View>
+          );
+        })}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+function GoalSetting({ goal: { kind, value }, onChange }: { goal: Goal; onChange: (direction: 1 | -1) => void }) {
+  const { label, unit, text } = GOALS[kind];
+  return <Setting label={label} unit={unit} value={text(value)} color={GOAL_COLORS[kind]} onChange={onChange} />;
+}
+
 /** Updates also download by themselves at launch and start with the next one. This applies them at once. */
 function UpdateTile() {
   const { workout } = useStore();
@@ -722,6 +824,25 @@ function Settings({ onClose }: { onClose: () => void }) {
                 ))}
               </View>
             ))}
+            <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
+            {s.trainings.map((training, i) => (
+              <View key={i} style={styles.row}>
+                <GoalSetting goal={training} onChange={(direction) => store.changeTraining(i, direction)} />
+                <Tile style={styles.pick} label={`Usuń trening ${goalText(training)}`} onPress={() => store.removeTraining(i)}>
+                  <Text style={[styles.chipText, { color: colors.heart }]}>Usuń</Text>
+                </Tile>
+              </View>
+            ))}
+            <View style={styles.row}>
+              {GOAL_KINDS.map((kind) => (
+                <Tile
+                  key={kind} style={[styles.chip, styles.actionLow]} label={`Dodaj trening: ${GOALS[kind].label}`}
+                  onPress={() => store.addTraining(kind)}
+                >
+                  <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>+ {GOALS[kind].label}</Text>
+                </Tile>
+              ))}
+            </View>
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
             <Tile
               style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
@@ -797,6 +918,8 @@ const colors = {
   stop: '#ff5a5f',
 };
 
+const GOAL_COLORS = { duration: colors.text, distance: colors.distance, kcal: colors.kcal };
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, padding: 10, gap: 10 },
   flip: { transform: [{ rotate: '180deg' }] },
@@ -810,6 +933,7 @@ const styles = StyleSheet.create({
   sheet: { padding: 20 },
   fill: { flex: 1, gap: 10 },
   row: { flexDirection: 'row', gap: 10 },
+  wrap: { flexWrap: 'wrap' },
   tile: { backgroundColor: colors.tile, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   button: { backgroundColor: colors.button, borderWidth: 1.5, borderColor: colors.edge },
   pressed: { opacity: 0.6 },
@@ -855,6 +979,9 @@ const styles = StyleSheet.create({
   actionText: { color: colors.text, fontSize: 20, fontFamily: fonts.bold },
   main: { flex: 1, paddingHorizontal: 4, gap: 4 },
   mainText: { color: colors.background, fontSize: 26, fontFamily: fonts.extraBold },
+  goalNote: { color: colors.auto, fontSize: 17, fontFamily: fonts.bold },
+  training: { minWidth: 100, minHeight: 64, flexGrow: 1, paddingHorizontal: 12, paddingVertical: 8 },
+  pick: { width: 84 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bubble: {
     width: 24, height: 18, borderRadius: 6, backgroundColor: colors.text,

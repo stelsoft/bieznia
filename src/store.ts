@@ -2,11 +2,13 @@ import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
+import { playGoalSound } from './alert';
 import { keepAlive, showWorkout } from './background';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
-  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, type HrSample, type Workout,
+  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, movedGoal, newWorkout, nextAutoSpeed,
+  type Goal, type HrSample, type Workout,
 } from './training';
 
 export type Role = 'treadmill' | 'band';
@@ -31,6 +33,9 @@ type State = Settings & {
   /** The treadmill accepted the start, but the belt does not move yet. */
   starting: boolean;
   workout: Workout | null;
+  /** For the current workout, or the next one while there is none. */
+  goal: Goal | null;
+  goalReached: boolean;
   message: string | null;
   /** The phone stands on its top edge. */
   upsideDown: boolean;
@@ -38,7 +43,7 @@ type State = Settings & {
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3, startSpeed: 0,
-  keepAwake: true, dimAfter: 0, dimLevel: 70,
+  keepAwake: true, dimAfter: 0, dimLevel: 70, trainings: [],
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -46,7 +51,7 @@ let state: State = {
   found: [],
   range: ftms.DEFAULT_RANGE,
   speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, clockStart: null, starting: false,
-  workout: null, message: null, upsideDown: false,
+  workout: null, goal: null, goalReached: false, message: null, upsideDown: false,
 };
 
 const listeners = new Set<() => void>();
@@ -68,9 +73,9 @@ export function useStore() {
 
 function setSettings(patch: Partial<Settings>) {
   set(patch);
-  const { devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel } = state;
+  const { devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, trainings } = state;
   try {
-    saveSettings({ devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel });
+    saveSettings({ devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, trainings });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
   }
@@ -411,6 +416,32 @@ export const changeDimAfter = (direction: 1 | -1) =>
 export const changeDimLevel = (direction: 1 | -1) =>
   setSettings({ dimLevel: neighbour(DIM_LEVEL, state.dimLevel, direction) });
 
+// ---- Goal ----
+
+export const addTraining = (kind: Goal['kind']) =>
+  setSettings({ trainings: [...state.trainings, { kind, value: FIRST_GOALS[kind] }] });
+
+export const changeTraining = (index: number, direction: 1 | -1) =>
+  setSettings({ trainings: state.trainings.map((t, i) => (i === index ? movedGoal(t, direction) : t)) });
+
+export const removeTraining = (index: number) =>
+  setSettings({ trainings: state.trainings.filter((_, i) => i !== index) });
+
+export function setGoal(goal: Goal | null) {
+  // A belt stopped on the console leaves the workout open for a minute. A goal chosen then is for the next one.
+  if (state.links.treadmill === 'on' && state.speed === 0 && !state.paused && state.workout) finishWorkout();
+  set({ goal, goalReached: false });
+}
+
+/** Only tells about it, the workout goes on. */
+function checkGoal(workout: Workout) {
+  const { goal, goalReached } = state;
+  if (!goal || goalReached || workout[goal.kind] < goal.value) return;
+  set({ goalReached: true });
+  Vibration.vibrate();
+  playGoalSound().catch((e) => Sentry.logger.warn('goal: no sound', { cause: cause(e) }));
+}
+
 // ---- Automatic speed ----
 
 let hrSamples: HrSample[] = [];
@@ -538,6 +569,7 @@ function onTreadmillData(bytes: number[]) {
     }
     offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
     set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });
+    checkGoal(next);
     if (now - shownAt >= 2000) {
       shownAt = now;
       showWorkout(next, state.clockStart, speed, state.hr);
@@ -595,6 +627,8 @@ function finishWorkout() {
   rest = data;
   persistWorkout();
   offsets = [];
+  // A start cancelled before the belt moved leaves the goal for the next one.
+  if (state.workout) set({ goal: null, goalReached: false });
   set({ workout: null, clockStart: null, paused: false });
   keepAlive(false);
 }

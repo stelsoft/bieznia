@@ -11,7 +11,8 @@
       "bundleIdentifier": "pl.stelsoft.bieznia",
       "infoPlist": {
         "UIBackgroundModes": [
-          "bluetooth-central"
+          "bluetooth-central",
+          "audio"
         ],
         "CFBundleDevelopmentRegion": "pl",
         "ITSAppUsesNonExemptEncryption": false,
@@ -43,6 +44,14 @@
         "expo-sensors",
         {
           "motionPermission": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
         }
       ],
       [

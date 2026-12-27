@@ -7,9 +7,11 @@ type Handler = (event: unknown) => void;
 const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false };
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
-Object.assign(globalThis, { ble, lockScreen });
+const sounds: string[] = [];
+Object.assign(globalThis, { ble, lockScreen, sounds });
 
 const STUBS: Record<string, string> = {
+  './alert': "export const playGoalSound = async () => { sounds.push('goal'); };",
   expo: `export const requireOptionalNativeModule = () => ({
     show(readings) { lockScreen.push(readings); }, end() { lockScreen.push(null); } });`,
   react: 'export const useSyncExternalStore = (_, get) => get();',
@@ -466,4 +468,60 @@ test('the way the treadmill counts calories is kept for the next workout', () =>
   } finally {
     at.mock.restore();
   }
+});
+
+test('a goal is announced once, does not stop the workout and lasts for one workout', () => {
+  let time = 0;
+  const at = mock.method(Date, 'now', () => time);
+  const packet = (kmh: number, elapsed: number) => {
+    time += 1000;
+    receive('2acd', [0, 4, (kmh * 100) & 0xff, (kmh * 100) >> 8, elapsed & 0xff, elapsed >> 8]);
+  };
+  const goal = { kind: 'duration', value: 60 } as const;
+  try {
+    time = new Date().getTime() + 4 * 86_400_000;
+    packet(0, 0);
+    ble.writes.length = 0;
+    store.setGoal(goal);
+    store.start();
+    answer(7, OK);
+    store.stop();
+    answer(HALT, OK);
+    assert.equal(store.useStore().goal, goal, 'kept when the start is cancelled');
+    ble.writes.length = 0;
+
+    packet(3, 58);
+    packet(3, 59);
+    assert.equal(store.useStore().goalReached, false);
+    for (const s of [60, 61, 62]) packet(3, s);
+    assert.equal(store.useStore().goalReached, true);
+    assert.deepEqual(sounds, ['goal']);
+    assert.ok(store.useStore().workout);
+    assert.deepEqual(ble.writes, []);
+
+    packet(0, 62); // stopped on the console, so the workout is still open
+    assert.ok(store.useStore().workout);
+    store.setGoal(goal);
+    assert.equal(store.useStore().workout, null);
+    packet(3, 1);
+    assert.equal(store.useStore().goal, goal, 'the next workout has it');
+    assert.equal(store.useStore().goalReached, false);
+
+    store.stop();
+    answer(HALT, OK);
+    packet(0, 2);
+    assert.equal(store.useStore().goal, null);
+  } finally {
+    at.mock.restore();
+  }
+});
+
+test('trainings can be added, changed and removed', () => {
+  store.addTraining('distance');
+  store.addTraining('kcal');
+  store.changeTraining(0, 1);
+  for (let i = 0; i < 30; i++) store.changeTraining(1, -1);
+  assert.deepEqual(store.useStore().trainings, [{ kind: 'distance', value: 3100 }, { kind: 'kcal', value: 10 }]);
+  store.removeTraining(0);
+  assert.deepEqual(store.useStore().trainings, [{ kind: 'kcal', value: 10 }]);
 });

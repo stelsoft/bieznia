@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey, sign, X509Certificate } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const [dist, out] = process.argv.slice(2);
 const key = process.env.UPDATES_PRIVATE_KEY;
@@ -18,7 +18,7 @@ if (pem(createPublicKey(key)) !== pem(certificate.publicKey)) {
 const config = JSON.parse(execFileSync('npx', ['expo', 'config', '--type', 'public', '--json'], { encoding: 'utf8' }));
 const { fileMetadata } = JSON.parse(readFileSync(join(dist, 'metadata.json'), 'utf8'));
 const base = new URL('assets/', config.updates.url).href;
-const TYPES = { ttf: 'font/ttf', png: 'image/png', jpg: 'image/jpeg' };
+const TYPES = { ttf: 'font/ttf', png: 'image/png', jpg: 'image/jpeg', wav: 'audio/wav' };
 
 cpSync('server', out, { recursive: true });
 mkdirSync(join(out, 'assets'), { recursive: true });
@@ -29,7 +29,8 @@ function asset(path, extension, contentType) {
   const name = `${digest.toString('hex')}.${extension}`;
   writeFileSync(join(out, 'assets', name), bytes);
   return {
-    hash: digest.toString('base64url'), key: digest.toString('hex').slice(0, 32),
+    // The app looks its files up by this key: the name that the export gave them.
+    hash: digest.toString('base64url'), key: basename(path),
     contentType, fileExtension: `.${extension}`, url: base + name,
   };
 }
