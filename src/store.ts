@@ -4,6 +4,7 @@ import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native'
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
 import { playSound } from './alert';
 import { keepAlive, showWorkout } from './background';
+import { logProbed, probe, probed } from './fitshow';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
@@ -177,7 +178,10 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
   }
   if (stale()) return;
   setLink(role, 'on');
-  if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
+  if (role === 'treadmill') {
+    send(ftms.REQUEST_CONTROL);
+    probe(device.id, info);
+  }
 }
 
 export function choose(role: Role, { id, name }: SavedDevice) {
@@ -799,7 +803,7 @@ BleManager.onDisconnectPeripheral(({ peripheral }) => {
 
 BleManager.onDidUpdateNotificationStateFor((e) => {
   // The library resolves startNotification() even when iOS refuses it.
-  if (!e.isNotifying && e.code) {
+  if (!e.isNotifying && e.code && !probed(ftms.shortUuid(e.characteristic))) {
     fail('Urządzenie odmówiło przesyłania danych. Połącz je ponownie.', {
       characteristic: e.characteristic, domain: e.domain, code: e.code,
     });
@@ -812,6 +816,7 @@ BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic: uuid
   if (peripheral !== state.devices.treadmill?.id) return;
   if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(value);
   if (characteristic === ftms.CONTROL_POINT) onCommandResponse(value);
+  if (probed(characteristic)) logProbed(characteristic, value);
 });
 
 // iOS asks by itself when Bluetooth starts. Before Android 12 scanning needs the location permission.

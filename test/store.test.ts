@@ -5,7 +5,7 @@ import type { Stage } from '../src/training.ts';
 
 // store.ts runs here against a fake treadmill, with the native modules replaced.
 type Handler = (event: unknown) => void;
-const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false };
+const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false, more: [] as object[], logs: [] as string[] };
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
     export const Platform = { OS: 'ios' };
     export const Vibration = { vibrate() {} };`,
   '@sentry/react-native': `
-    export const logger = { info() {}, warn() {} };
+    export const logger = { info: (...args) => ble.logs.push(JSON.stringify(args)), warn() {} };
     export const captureMessage = () => {};
     export const startSpan = (_, run) => run();`,
   'expo-file-system': `
@@ -38,7 +38,7 @@ const STUBS: Record<string, string> = {
     export const BleState = { Unknown: 'unknown', On: 'on' };
     const methods = {
       read: async () => [],
-      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }] }),
+      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }, ...ble.more] }),
       write: async (id, service, characteristic, bytes) => {
         ble.writes.push(bytes.join(' '));
         if (ble.failWrite) throw new Error('write failed');
@@ -727,4 +727,24 @@ test('trainings can be added, changed and removed', () => {
   assert.equal(movedLength(movedLength(next.goal, 1), -1).value, 120);
   assert.deepEqual(store.movedStage(next, 'limit', -1), { limit: 5.5 });
   store.removePlan(0);
+});
+
+test('the FitShow probe only asks for the state, for 2 minutes, and keeps the heart rate on the phone', async () => {
+  ble.more = [
+    { service: 'fff0', characteristic: 'fff1', properties: { Notify: 'Notify' } },
+    { service: 'fff0', characteristic: 'fff2', properties: { Write: 'Write' } },
+  ];
+  store.choose('treadmill', { id: 'T', name: 'T' });
+  await flush();
+  ble.more = [];
+  ble.writes.length = ble.logs.length = 0;
+  for (let i = 0; i < 130; i++) {
+    mock.timers.tick(1000);
+    await flush();
+  }
+  assert.deepEqual(new Set(ble.writes), new Set(['2 81 81 3']));
+  assert.equal(ble.writes.length, 120);
+  receive('fff1', [2, 81, 3, 30, 0, 5, 0, 1, 0, 2, 0, 7, 0, 143, 0, 99, 3]);
+  assert.match(ble.logs.at(-1)!, /"2 81 3 30 0 5 0 1 0 2 0 7 0"/);
+  assert.doesNotMatch(ble.logs.join(), /143|99/);
 });
