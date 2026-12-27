@@ -408,7 +408,7 @@ function Time({ duration, start, low }: { duration: number; start: number | null
     return () => clearInterval(timer);
   }, [duration, start]);
   return (
-    <Stat label="Czas" low={low} value={clock(shown)} small={`,${String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}`} />
+    <Stat label="Czas" low={low} value={clock(shown)} small={String(Math.floor((shown % 1) * 1000)).padStart(3, '0')} />
   );
 }
 
@@ -432,15 +432,17 @@ function Stat({ label, low, value, small, color = colors.text }: {
   label: string;
   low: boolean;
   value: string;
-  /** Under the value, so that the value gets the whole width. */
+  /** Under the middle of the value. */
   small?: string;
   color?: string;
 }) {
   return (
     <View style={[styles.tile, styles.stat]} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
-      <Text style={[styles.statValue, low && styles.statValueLow, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-      {small && <Text style={[styles.label, styles.statSmall]}>{small}</Text>}
+      <View style={styles.statRow}>
+        <Text style={[styles.statValue, low && styles.statValueLow, { color }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+        {small && <Text style={[styles.label, styles.statSmall]}>{small}</Text>}
+      </View>
     </View>
   );
 }
@@ -827,9 +829,11 @@ const styles = StyleSheet.create({
   message: { backgroundColor: colors.auto, borderColor: colors.auto, padding: 12 },
   messageText: { color: colors.background, fontSize: 16, fontFamily: fonts.bold },
   stat: { flex: 1, paddingVertical: 6, paddingHorizontal: 2 },
+  // Long values shrink to the tile.
+  statRow: { maxWidth: '100%' },
   statValue: { fontSize: 67, lineHeight: 70, fontFamily: fonts.bold },
   statValueLow: { fontSize: 44, lineHeight: 46 },
-  statSmall: { position: 'absolute', right: 14, bottom: 5, fontSize: 18 },
+  statSmall: { position: 'absolute', left: 0, right: 0, top: '100%', marginTop: -10, textAlign: 'center', fontSize: 18, lineHeight: 20 },
   favoriteText: { color: colors.text, fontSize: 50, lineHeight: 56, fontFamily: fonts.extraBold },
   setting: { flex: 1, padding: 10, gap: 6 },
   settingRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
