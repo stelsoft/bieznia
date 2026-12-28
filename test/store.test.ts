@@ -5,7 +5,7 @@ import type { Stage } from '../src/training.ts';
 
 // store.ts runs here against a fake treadmill, with the native modules replaced.
 type Handler = (event: unknown) => void;
-const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false, more: [] as object[], logs: [] as string[] };
+const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false };
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
     export const Platform = { OS: 'ios' };
     export const Vibration = { vibrate() {} };`,
   '@sentry/react-native': `
-    export const logger = { info: (...args) => ble.logs.push(JSON.stringify(args)), warn() {} };
+    export const logger = { info() {}, warn() {} };
     export const captureMessage = () => {};
     export const startSpan = (_, run) => run();`,
   'expo-file-system': `
@@ -38,7 +38,7 @@ const STUBS: Record<string, string> = {
     export const BleState = { Unknown: 'unknown', On: 'on' };
     const methods = {
       read: async () => [],
-      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }, ...ble.more] }),
+      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }] }),
       write: async (id, service, characteristic, bytes) => {
         ble.writes.push(bytes.join(' '));
         if (ble.failWrite) throw new Error('write failed');
@@ -729,22 +729,42 @@ test('trainings can be added, changed and removed', () => {
   store.removePlan(0);
 });
 
-test('the FitShow probe only asks for the state, for 2 minutes, and keeps the heart rate on the phone', async () => {
-  ble.more = [
-    { service: 'fff0', characteristic: 'fff1', properties: { Notify: 'Notify' } },
-    { service: 'fff0', characteristic: 'fff2', properties: { Write: 'Write' } },
-  ];
+test('a treadmill that confirms a pause and goes on gets a stop, the workout stays paused', async () => {
+  // Earlier tests have taught it.
+  store.forget('treadmill');
   store.choose('treadmill', { id: 'T', name: 'T' });
   await flush();
-  ble.more = [];
-  ble.writes.length = ble.logs.length = 0;
-  for (let i = 0; i < 130; i++) {
-    mock.timers.tick(1000);
-    await flush();
-  }
-  assert.deepEqual(new Set(ble.writes), new Set(['2 81 81 3']));
-  assert.equal(ble.writes.length, 120);
-  receive('fff1', [2, 81, 3, 30, 0, 5, 0, 1, 0, 2, 0, 7, 0, 143, 0, 99, 3]);
-  assert.match(ble.logs.at(-1)!, /"2 81 3 30 0 5 0 1 0 2 0 7 0"/);
-  assert.doesNotMatch(ble.logs.join(), /143|99/);
+  belt(3);
+  const press = () => {
+    ble.writes.length = 0;
+    store.pause();
+    answer(HALT, OK);
+  };
+  press();
+  belt(2);
+  mock.timers.tick(2000);
+  assert.deepEqual(ble.writes, ['8 2'], 'slows down, so the pause works');
+  belt(0);
+  store.start();
+  answer(7, OK);
+  belt(3);
+
+  press();
+  belt(3);
+  mock.timers.tick(2000);
+  assert.deepEqual(ble.writes, ['8 2', '8 1']);
+  answer(HALT, OK);
+  belt(0);
+  const { workout, paused, pending } = store.useStore();
+  assert.ok(workout);
+  assert.deepEqual([paused, pending, message()], [true, null, null]);
+
+  store.start();
+  answer(7, OK);
+  belt(3);
+  assert.equal(store.useStore().workout!.startedAt, workout.startedAt);
+  press();
+  assert.deepEqual(ble.writes, ['8 1'], 'remembered');
+  answer(HALT, FAILED);
+  assert.equal(store.useStore().paused, false);
 });

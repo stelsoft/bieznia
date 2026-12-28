@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import type { Goal, KcalStep, Plan, Workout } from './training';
 
-export type SavedDevice = { id: string; name: string; /** How this treadmill counts calories. */ kcalSteps?: KcalStep[] };
+export type SavedDevice = { id: string; name: string; /** How this treadmill counts calories. */ kcalSteps?: KcalStep[]; /** It confirms a pause, but the belt goes on. */ noPause?: boolean };
 export type Settings = {
   devices: { treadmill?: SavedDevice; band?: SavedDevice };
   targetHr: number;

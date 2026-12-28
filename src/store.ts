@@ -4,7 +4,6 @@ import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native'
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
 import { playSound } from './alert';
 import { keepAlive, showWorkout } from './background';
-import { logProbed, probe, probed } from './fitshow';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
@@ -170,18 +169,13 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
       .then(ftms.parseSpeedRange, () => ftms.DEFAULT_RANGE);
     if (stale()) return;
     set({ range });
-    // Shows whether the treadmill speaks the FitShow protocol (fff0) as well.
-    const characteristics = info.characteristics.map((c) => `${c.service}/${c.characteristic}`).join(', ');
-    Sentry.logger.info('treadmill: set up', { model: device.name, characteristics, ...range });
+    Sentry.logger.info('treadmill: set up', { model: device.name, ...range });
     await BleManager.startNotification(device.id, ftms.FTMS, ftms.TREADMILL_DATA);
     await BleManager.startNotification(device.id, ftms.FTMS, ftms.CONTROL_POINT);
   }
   if (stale()) return;
   setLink(role, 'on');
-  if (role === 'treadmill') {
-    send(ftms.REQUEST_CONTROL);
-    probe(device.id, info);
-  }
+  if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
 }
 
 export function choose(role: Role, { id, name }: SavedDevice) {
@@ -324,6 +318,9 @@ function onCommandResponse([kind, command, result]: number[]) {
     answered();
     if (result !== 1) {
       set({ pending: null });
+    } else if (lastSent === ftms.PAUSE) {
+      const { speed } = state;
+      setTimeout(() => stopInstead(speed), 2000);
     } else if (state.pending === 'start') {
       set({ pending: null, starting: state.speed === 0 });
       phaseTimer = setTimeout(() => set({ starting: false }), 10_000);
@@ -335,7 +332,10 @@ function onCommandResponse([kind, command, result]: number[]) {
 
 function rejected(command: number, result: number) {
   set({ wanted: null });
-  if (state.speed > 0) ending = false;
+  if (state.speed > 0) {
+    ending = false;
+    if (command === ftms.STOP[0]) set({ paused: false });
+  }
   if (command === ftms.PAUSE[0] && lastSent === ftms.PAUSE) {
     set({ paused: false });
     fail('Bieżnia odrzuciła pauzę. Użyj STOP.', { result });
@@ -372,10 +372,25 @@ function halt(paused: boolean) {
     auto: false, wanted: null, message: null,
     paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
   });
+  sendHalt(paused && !state.devices.treadmill?.noPause ? ftms.PAUSE : ftms.STOP);
+}
+
+function sendHalt(bytes: number[]) {
+  clearTimeout(phaseTimer);
   // STOP must not stay locked while the belt is still moving.
   phaseTimer = setTimeout(() => set({ pending: null, starting: false }), 5000);
   haltRetry = 'none';
-  send(paused ? ftms.PAUSE : ftms.STOP);
+  send(bytes);
+}
+
+/** Some treadmills confirm a pause and do nothing. They get a stop, while the workout here stays paused. */
+function stopInstead(speed: number) {
+  const { treadmill } = state.devices;
+  if (!treadmill || lastSent !== ftms.PAUSE || !state.paused || state.speed === 0 || state.speed < speed) return;
+  Sentry.logger.info('treadmill: pause ignored', { speed });
+  setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, noPause: true } } });
+  set({ pending: 'pause' });
+  sendHalt(ftms.STOP);
 }
 
 export const changeSpeed = (direction: 1 | -1) => setSpeed(moved(state.wanted ?? state.speed, direction, state.speedStep));
@@ -803,7 +818,7 @@ BleManager.onDisconnectPeripheral(({ peripheral }) => {
 
 BleManager.onDidUpdateNotificationStateFor((e) => {
   // The library resolves startNotification() even when iOS refuses it.
-  if (!e.isNotifying && e.code && !probed(ftms.shortUuid(e.characteristic))) {
+  if (!e.isNotifying && e.code) {
     fail('Urządzenie odmówiło przesyłania danych. Połącz je ponownie.', {
       characteristic: e.characteristic, domain: e.domain, code: e.code,
     });
@@ -816,7 +831,6 @@ BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic: uuid
   if (peripheral !== state.devices.treadmill?.id) return;
   if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(value);
   if (characteristic === ftms.CONTROL_POINT) onCommandResponse(value);
-  if (probed(characteristic)) logProbed(characteristic, value);
 });
 
 // iOS asks by itself when Bluetooth starts. Before Android 12 scanning needs the location permission.
