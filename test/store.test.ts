@@ -76,6 +76,9 @@ mock.timers.enable({ apis: ['setTimeout'] });
 
 beforeEach(async () => {
   ble.failWrite = false;
+  // It learns that a treadmill has no pause.
+  store.forget('treadmill');
+  store.choose('treadmill', { id: 'T', name: 'T' });
   ble.on.onDidUpdateState({ state: 'off' });
   ble.on.onDidUpdateState({ state: 'on' });
   await flush();
@@ -390,7 +393,7 @@ test('the start speed is repeated until the belt follows, and only while nothing
   store.pause();
   answer(HALT, OK);
   wait(20, 1);
-  assert.equal(speeds(), 1, 'paused');
+  assert.deepEqual(ble.writes.filter((bytes) => bytes.startsWith('2 ')), ['2 144 1', '2 80 0'], 'paused, only slowed down');
 
   begin();
   wait(1, 1);
@@ -729,42 +732,80 @@ test('trainings can be added, changed and removed', () => {
   store.removePlan(0);
 });
 
-test('a treadmill that confirms a pause and goes on gets a stop, the workout stays paused', async () => {
-  // Earlier tests have taught it.
-  store.forget('treadmill');
-  store.choose('treadmill', { id: 'T', name: 'T' });
-  await flush();
-  belt(3);
-  const press = () => {
+test('without a pause of its own the belt slows down to its minimum and the workout stands still', async () => {
+  const fresh = async () => {
+    store.forget('treadmill');
+    store.choose('treadmill', { id: 'T', name: 'T' });
+    await flush();
+    belt(3);
     ble.writes.length = 0;
-    store.pause();
-    answer(HALT, OK);
   };
-  press();
+  const state = store.useStore;
+  await fresh();
+  store.pause();
+  answer(HALT, OK);
   belt(2);
   mock.timers.tick(2000);
   assert.deepEqual(ble.writes, ['8 2'], 'slows down, so the pause works');
-  belt(0);
-  store.start();
-  answer(7, OK);
-  belt(3);
 
-  press();
+  await fresh();
+  store.pause();
+  answer(HALT, OK);
   belt(3);
   mock.timers.tick(2000);
-  assert.deepEqual(ble.writes, ['8 2', '8 1']);
+  assert.deepEqual(ble.writes, ['8 2', '2 80 0'], 'confirmed and ignored');
+  answer(SPEED, OK);
+  belt(2);
+  assert.equal(state().pending, 'pause');
+  const { distance, startedAt } = state().workout!;
+  belt(0.8);
+  assert.deepEqual([state().pending, state().paused, state().slowPause, state().clockStart, message()], [null, true, true, null, null]);
+  const now = Date.now();
+  const clock = mock.method(Date, 'now', () => now + 3000);
+  belt(0.8);
+  assert.equal(state().workout!.distance, distance, 'nothing is added');
+  clock.mock.restore();
+
+  ble.writes.length = 0;
+  store.start();
+  mock.timers.tick(300);
+  assert.deepEqual(ble.writes, ['2 44 1'], 'back to the speed from before, without a start');
+  assert.deepEqual([state().paused, state().slowPause], [false, false]);
+  answer(SPEED, OK);
+  belt(3);
+  assert.equal(state().workout!.startedAt, startedAt);
+
+  const rest = () => {
+    ble.writes.length = 0;
+    store.pause();
+    assert.deepEqual(ble.writes, ['2 80 0'], 'remembered');
+    answer(SPEED, OK);
+    belt(0.8);
+    assert.equal(state().slowPause, true);
+  };
+  rest();
+  belt(1.5);
+  assert.equal(state().paused, false, 'sped up on the console');
+  rest();
+  store.setSpeed(4);
+  assert.equal(state().paused, false, 'sped up with a tile');
+  mock.timers.tick(300);
+  answer(SPEED, OK);
+  belt(4);
+  store.pause();
+  answer(SPEED, FAILED);
+  assert.equal(state().paused, false, 'refused');
+  store.dismissMessage();
+  rest();
+  store.stop();
+  assert.equal(ble.writes.at(-1), '8 1');
   answer(HALT, OK);
   belt(0);
-  const { workout, paused, pending } = store.useStore();
-  assert.ok(workout);
-  assert.deepEqual([paused, pending, message()], [true, null, null]);
+  assert.deepEqual([state().workout, state().paused, state().slowPause], [null, false, false]);
 
-  store.start();
-  answer(7, OK);
-  belt(3);
-  assert.equal(store.useStore().workout!.startedAt, workout.startedAt);
-  press();
-  assert.deepEqual(ble.writes, ['8 1'], 'remembered');
-  answer(HALT, FAILED);
-  assert.equal(store.useStore().paused, false);
+  await fresh();
+  store.pause();
+  answer(HALT, 3);
+  assert.deepEqual(ble.writes, ['8 2', '2 80 0'], 'refused as unknown');
+  assert.equal(message(), null);
 });

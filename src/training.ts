@@ -162,6 +162,11 @@ export const newWorkout = (startedAt: number, kcalSteps: KcalStep[] = [], plan?:
 const gained = (before: number | undefined, now: number) =>
   before === undefined || now < before ? now : now - before;
 
+function metresPerKcal(steps: KcalStep[]) {
+  const total = (key: keyof KcalStep) => steps.reduce((sum, step) => sum + step[key], 0);
+  return steps.length ? total('metres') / total('kcal') : 17;
+}
+
 export function addToWorkout(
   w: Workout, before: TreadmillData, now: TreadmillData, bpm: number | null, seconds: number,
 ): Workout {
@@ -182,8 +187,7 @@ export function addToWorkout(
   // The first number and the one after a break in the connection say nothing about the pace.
   const steady = before.kcal !== undefined && !kcalReset && seconds > 0 && seconds < 5;
   const kcalSteps = kcalStep && steady ? [...w.kcalSteps.slice(-2), { kcal: kcalStep, metres }] : w.kcalSteps;
-  const total = (key: keyof KcalStep) => kcalSteps.reduce((sum, step) => sum + step[key], 0);
-  const pace = kcalSteps.length ? total('metres') / total('kcal') : 17;
+  const pace = metresPerKcal(kcalSteps);
   const most = Math.max(1, ...kcalSteps.map((s) => s.kcal)) - 0.001;
   // Ahead of the treadmill the number slows down instead of waiting for it.
   const ahead = w.kcal - (countedKcal + sinceKcal / pace);
@@ -203,5 +207,15 @@ export function addToWorkout(
     hrSum: w.hrSum + (bpm ?? 0),
     hrCount: w.hrCount + (bpm ? 1 : 0),
     hrMax: Math.max(w.hrMax, bpm ?? 0),
+  };
+}
+
+/** A pause on a moving belt: nothing is added, but the treadmill goes on towards the next step of its counters. */
+export function restInWorkout(w: Workout, before: TreadmillData, now: TreadmillData, seconds: number): Workout {
+  const { sinceCount, sinceKcal, kcalSteps } = addToWorkout(w, before, now, null, seconds);
+  return {
+    ...w, sinceCount, sinceKcal, kcalSteps,
+    counted: w.distance - sinceCount,
+    countedKcal: w.kcal - sinceKcal / metresPerKcal(kcalSteps),
   };
 }

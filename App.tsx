@@ -146,7 +146,7 @@ function Main() {
   // The hour keeps the fingers apart: a miss between pause and stop changes nothing.
   const mainButtons = (
     <>
-      {running ? (
+      {running && (!s.slowPause || s.pending === 'pause') ? (
         <MainButton
           label="Pauza" color={colors.auto} busy={s.pending === 'pause'} disabled={!canSteer} onPress={store.pause}
         />
@@ -346,7 +346,7 @@ function StagePanel({ low, wide }: {
   /** On a phone on its side the button is over the clock, away from the other buttons. */
   wide?: boolean;
 }) {
-  const { workout, speed, pending, auto, hr } = useStore();
+  const { workout, speed, pending, paused, auto, hr } = useStore();
   const now = progress(workout!, speed)!;
   const doing = now.stage.by === 'speed' || speed === 0 ? undefined : !auto ? 'ręcznie' : hr === null ? 'brak tętna' : undefined;
   const { title, note } = stageText(workout!, speed, doing)!;
@@ -366,7 +366,7 @@ function StagePanel({ low, wide }: {
       </View>
       {now.next && (
         <Tile
-          always style={wide ? styles.wide : styles.skip} label="Następny etap" disabled={speed === 0 || pending !== null}
+          always style={wide ? styles.wide : styles.skip} label="Następny etap" disabled={speed === 0 || paused || pending !== null}
           onPress={store.skipStage}
         >
           <Text style={styles.chipText} numberOfLines={1} adjustsFontSizeToFit>DALEJ</Text>

@@ -8,7 +8,7 @@ import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
   addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedGoal, movedLength, newWorkout, nextAutoSpeed,
-  nextMark, progress, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
+  nextMark, progress, restInWorkout, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
 } from './training';
 
 export type Role = 'treadmill' | 'band';
@@ -26,6 +26,8 @@ type State = Settings & {
   hr: number | null;
   auto: boolean;
   paused: boolean;
+  /** Paused, but on a treadmill without a pause: the belt moves at its lowest speed. */
+  slowPause: boolean;
   /** Button waiting for the treadmill. */
   pending: 'start' | 'pause' | 'stop' | null;
   /** When the treadmill clock showed zero, as far as the packets tell. Null while the belt stands still. */
@@ -53,7 +55,7 @@ let state: State = {
   scanning: false,
   found: [],
   range: ftms.DEFAULT_RANGE,
-  speed: 0, wanted: null, hr: null, auto: false, paused: false, pending: null, clockStart: null, starting: false,
+  speed: 0, wanted: null, hr: null, auto: false, paused: false, slowPause: false, pending: null, clockStart: null, starting: false,
   workout: null, goal: null, plan: null, goalReached: false, message: null, upsideDown: false,
 };
 
@@ -208,7 +210,7 @@ function linkLost(role: Role) {
   persistWorkout();
   if (state.auto) stopAuto('Utracono połączenie z bieżnią.');
   offsets = [];
-  set({ speed: 0, wanted: null, pending: null, starting: false, clockStart: null });
+  set({ speed: 0, wanted: null, pending: null, starting: false, clockStart: null, slowPause: false });
   // iOS may put the app to sleep now, and the clock on the lock screen would go on without the treadmill.
   if (state.workout) showWorkout(state.workout, null, 0, state.hr);
 }
@@ -239,6 +241,8 @@ let sentAt = 0;
 let lastSent: number[] = [];
 /** A stop or pause refused for lack of control is sent once more when control is granted. */
 let haltRetry: 'none' | 'waiting' | 'used' = 'none';
+/** The lowest speed of the belt in a slow pause. */
+let lowest = 0;
 /** STOP ends the workout as soon as the belt stands still. */
 let ending = false;
 
@@ -249,6 +253,10 @@ function answered() {
 
 /** After an answer and after each packet: a halt is done once it is answered and the belt stands still. */
 function settle() {
+  if (state.slowPause && state.pending === 'pause' && state.wanted === null) {
+    clearTimeout(phaseTimer);
+    set({ pending: null });
+  }
   if (state.speed > 0 || ackTimer !== undefined) return;
   if (state.pending === 'stop' || state.pending === 'pause') {
     clearTimeout(phaseTimer);
@@ -270,6 +278,7 @@ async function send(bytes: number[]) {
     ackTimer = setTimeout(() => {
       answered();
       set({ pending: null });
+      if (!halts) endSlowPause();
       fail(halts
         ? 'Bieżnia nie potwierdziła zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
         : 'Bieżnia nie potwierdziła polecenia.', { bytes });
@@ -282,6 +291,7 @@ async function send(bytes: number[]) {
     if (bytes === lastSent) {
       answered();
       set({ pending: null });
+      if (!halts) endSlowPause();
     }
     fail(halts
       ? 'Nie udało się wysłać zatrzymania. Użyj pilota lub klucza bezpieczeństwa.'
@@ -320,7 +330,9 @@ function onCommandResponse([kind, command, result]: number[]) {
       set({ pending: null });
     } else if (lastSent === ftms.PAUSE) {
       const { speed } = state;
-      setTimeout(() => stopInstead(speed), 2000);
+      setTimeout(() => {
+        if (lastSent === ftms.PAUSE && state.paused && state.speed > 0 && state.speed >= speed) slowDown();
+      }, 2000);
     } else if (state.pending === 'start') {
       set({ pending: null, starting: state.speed === 0 });
       phaseTimer = setTimeout(() => set({ starting: false }), 10_000);
@@ -332,11 +344,14 @@ function onCommandResponse([kind, command, result]: number[]) {
 
 function rejected(command: number, result: number) {
   set({ wanted: null });
-  if (state.speed > 0) {
-    ending = false;
-    if (command === ftms.STOP[0]) set({ paused: false });
-  }
+  if (state.speed > 0) ending = false;
+  if (command === ftms.setSpeed(0)[0]) endSlowPause();
   if (command === ftms.PAUSE[0] && lastSent === ftms.PAUSE) {
+    // An unknown command or an unknown kind of stop.
+    if ((result === 2 || result === 3) && state.speed > 0) {
+      slowDown();
+      return;
+    }
     set({ paused: false });
     fail('Bieżnia odrzuciła pauzę. Użyj STOP.', { result });
     return;
@@ -352,6 +367,10 @@ function want(speed: number) {
 }
 
 export const start = () => {
+  if (state.slowPause) {
+    resume();
+    return;
+  }
   // A workout started on the console has no stages, the plan needs its own.
   if (state.plan && state.workout && !state.workout.plan && !state.paused) finishWorkout();
   clearTimeout(phaseTimer);
@@ -372,31 +391,50 @@ function halt(paused: boolean) {
     auto: false, wanted: null, message: null,
     paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
   });
-  sendHalt(paused && !state.devices.treadmill?.noPause ? ftms.PAUSE : ftms.STOP);
-}
-
-function sendHalt(bytes: number[]) {
-  clearTimeout(phaseTimer);
+  if (paused && state.devices.treadmill?.noPause) {
+    slowDown();
+    return;
+  }
   // STOP must not stay locked while the belt is still moving.
   phaseTimer = setTimeout(() => set({ pending: null, starting: false }), 5000);
   haltRetry = 'none';
-  send(bytes);
+  send(paused ? ftms.PAUSE : ftms.STOP);
 }
 
-/** Some treadmills confirm a pause and do nothing. They get a stop, while the workout here stays paused. */
-function stopInstead(speed: number) {
+/** Some treadmills refuse a pause, or confirm it and do nothing. Their belt goes on at its lowest speed, as in the FitShow app. */
+function slowDown() {
   const { treadmill } = state.devices;
-  if (!treadmill || lastSent !== ftms.PAUSE || !state.paused || state.speed === 0 || state.speed < speed) return;
-  Sentry.logger.info('treadmill: pause ignored', { speed });
-  setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, noPause: true } } });
-  set({ pending: 'pause' });
-  sendHalt(ftms.STOP);
+  if (treadmill && !treadmill.noPause) {
+    Sentry.logger.info('treadmill: no pause', { speed: state.speed });
+    setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, noPause: true } } });
+  }
+  lowest = state.speed;
+  set({ slowPause: true, pending: 'pause' });
+  clearTimeout(phaseTimer);
+  phaseTimer = setTimeout(() => set({ pending: null }), 5000);
+  want(state.range.min);
+  send(ftms.setSpeed(state.range.min));
+}
+
+function endSlowPause() {
+  if (state.slowPause) set({ slowPause: false, paused: false });
+}
+
+/** START during a pause on a moving belt: back to the speed from before it. */
+function resume() {
+  const { workout, speed } = state;
+  endSlowPause();
+  clearTimeout(phaseTimer);
+  set({ pending: null, message: null });
+  if (workout && progress(workout, speed)?.stage) started(workout, false);
+  else if (held) pushSpeed(held.speed);
 }
 
 export const changeSpeed = (direction: 1 | -1) => setSpeed(moved(state.wanted ?? state.speed, direction, state.speedStep));
 
 export function setSpeed(kmh: number) {
   if (state.speed === 0) return;
+  endSlowPause();
   if (state.auto) stopAuto('Zmieniono prędkość ręcznie.');
   sendSpeed(kmh);
 }
@@ -583,6 +621,7 @@ export function toggleAuto() {
   }
   autoAt = Date.now();
   autoSpeed = null;
+  endSlowPause();
   set({ auto: true, message: null });
 }
 
@@ -658,6 +697,13 @@ function onTreadmillData(bytes: number[]) {
   const reached = state.wanted !== null && (Math.abs(speed - state.wanted) < 0.05 || now - wantedAt > 10_000);
   set({ speed, wanted: reached ? null : state.wanted });
 
+  if (state.slowPause) {
+    lowest = Math.min(lowest, speed);
+    // Stopped on the console it is a usual pause, sped up there it is over.
+    if (speed === 0) set({ slowPause: false });
+    else if (state.wanted === null && speed > lowest + 0.05) endSlowPause();
+  }
+
   // Breaks within one workout: a pause up to 30 minutes, a dropout up to 5, a stop up to 1.
   const longestBreak = state.paused ? 1_800_000 : speed > 0 ? 300_000 : 60_000;
   if (state.workout && now - lastMovingAt > longestBreak) finishWorkout();
@@ -685,7 +731,8 @@ function onTreadmillData(bytes: number[]) {
     // Without this a treadmill switched off at the end would keep the Android service running.
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
-    const next = addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
+    const next = state.slowPause ? restInWorkout(workout, before, data, seconds)
+      : addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
     if (next.kcalSteps !== workout.kcalSteps) {
       const { treadmill } = state.devices;
       if (treadmill) setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, kcalSteps: next.kcalSteps } } });
@@ -702,8 +749,9 @@ function onTreadmillData(bytes: number[]) {
       const steady = offsets.slice(0, -15);
       Sentry.logger.info('treadmill: clock', { spread_ms: Math.max(...steady) - Math.min(...steady) });
     }
-    offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
-    set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });
+    const running = speed > 0 && !state.slowPause;
+    offsets = running ? [...offsets.slice(-59), now - next.duration * 1000] : [];
+    set({ workout: next, clockStart: running ? clockStart(offsets) : null });
     if (byApp) started(next, fresh);
     else if (fresh && state.plan) set({ message: 'Etapy ruszają tylko po START w aplikacji.' });
     checkGoal(next);
@@ -769,7 +817,7 @@ function finishWorkout() {
   if (state.workout) set({ goal: null, goalReached: false, plan: state.workout.plan ? null : state.plan });
   held = null;
   warned = -1;
-  set({ workout: null, clockStart: null, paused: false });
+  set({ workout: null, clockStart: null, paused: false, slowPause: false });
   keepAlive(false);
 }
 

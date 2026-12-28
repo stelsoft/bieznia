@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_RANGE, parseHeartRate, parseSpeedRange, parseTreadmillData, setSpeed, shortUuid } from '../src/ftms.ts';
 import { isUpsideDown } from '../src/tilt.ts';
-import { addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, type HrSample, type Workout } from '../src/training.ts';
+import { addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, newWorkout, nextAutoSpeed, restInWorkout, type HrSample, type Workout } from '../src/training.ts';
 
 test('treadmill data: speed, distance, energy, time', () => {
   // flags 0x0484: distance + energy + elapsed; 6.50 km/h, 1234 m, 87 kcal, 725 s
@@ -214,4 +214,26 @@ test('phone upside down: standing, leaning, on its side, flat', () => {
     assert.equal(isUpsideDown(was, 0.02, 0.05), was, 'flat');
     assert.equal(isUpsideDown(was, 0.7, 0.7), was, 'half way');
   }
+});
+
+test('a pause on a moving belt adds nothing and does not spoil the next step of the counters', () => {
+  let w = newWorkout(0);
+  let before = { speed: 3.6, distance: 0, kcal: 0, elapsed: 0 };
+  let metres = 0;
+  const go = (seconds: number, paused: boolean) => {
+    for (let i = 0; i < seconds; i++) {
+      metres++;
+      const now = { speed: 3.6, distance: Math.floor(metres / 100) * 100, kcal: Math.floor(metres / 20), elapsed: metres };
+      w = paused ? restInWorkout(w, before, now, 1) : addToWorkout(w, before, now, null, 1);
+      before = now;
+    }
+  };
+  go(60, false);
+  const { distance, kcal, duration } = w;
+  go(70, true); // the counter passes 100 m
+  assert.deepEqual([w.distance, w.kcal, w.duration], [distance, kcal, duration]);
+  go(180, false);
+  assert.equal(Math.round(w.distance), 240);
+  assert.equal(w.duration, 240);
+  assert.ok(Math.abs(w.kcal - 12) <= 1, String(w.kcal));
 });
