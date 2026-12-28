@@ -527,6 +527,37 @@ test('a goal is announced once, does not stop the workout and lasts for one work
   }
 });
 
+test('an hour as the goal signals at that hour and is dropped when it passed before the start', () => {
+  let time = Date.now() + 5 * 86_400_000;
+  const at = mock.method(Date, 'now', () => time);
+  const belt = (kmh: number) => receive('2acd', [0, 0, kmh * 100 & 0xff, kmh * 100 >> 8]);
+  try {
+    belt(0);
+    sounds.length = 0;
+    store.setGoal({ kind: 'hour', value: time + 60_000 });
+    belt(3);
+    time += 59_000;
+    belt(3);
+    assert.equal(store.useStore().goalReached, false);
+    time += 1000;
+    belt(3);
+    assert.equal(store.useStore().goalReached, true);
+    assert.deepEqual(sounds, ['goal']);
+    store.stop();
+    answer(HALT, OK);
+    belt(0);
+
+    store.setGoal({ kind: 'hour', value: time + 60_000 });
+    time += 61_000;
+    belt(3);
+    assert.equal(store.useStore().goal, null);
+    assert.match(message()!, /minęła/);
+    assert.deepEqual(sounds, ['goal']);
+  } finally {
+    at.mock.restore();
+  }
+});
+
 /** One packet per second with speed, distance and elapsed time, and answers to the speed commands. */
 function ride() {
   let time = new Date().getTime() + 6 * 86_400_000;
@@ -909,6 +940,10 @@ test('a treadmill without FTMS works over FitShow', async () => {
   assert.equal(store.useStore().speed, 2);
   fitshow(81, 0);
   assert.equal(store.useStore().workout, null);
+  assert.equal(Math.round(store.useStore().finished!.distance), 1400);
+  store.start();
+  assert.equal(store.useStore().finished, null);
+  fitshow(83, 1, 3);
   mock.timers.tick(3000);
   assert.equal(message(), null);
 });

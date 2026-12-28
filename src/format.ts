@@ -1,4 +1,4 @@
-import { progress, WARNING, type Goal, type Plan, type Stage, type Workout } from './training';
+import { progress, stageResults, WARNING, type Goal, type HourGoal, type Plan, type Stage, type Workout } from './training';
 
 export const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
 
@@ -20,7 +20,10 @@ export const GOALS = {
   kcal: { label: 'Kalorie', unit: 'kcal', text: String },
 };
 
-export const goalText = ({ kind, value }: Goal) => `${GOALS[kind].text(value)} ${GOALS[kind].unit}`;
+export const hour = (time: number) => new Date(time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+
+export const goalText = ({ kind, value }: Goal | HourGoal) =>
+  (kind === 'hour' ? `do ${hour(value)}` : `${GOALS[kind].text(value)} ${GOALS[kind].unit}`);
 
 export const targetText = ({ by, speed, targetHr }: Stage) =>
   (by === 'speed' ? `${decimal(speed)} km/h` : `tętno ${targetHr}`);
@@ -48,3 +51,19 @@ export function stageText(workout: Workout, speed: number, doing?: string) {
       : `zostało ${left}${p.next ? ` · potem ${targetText(p.next)}` : ''}`,
   };
 }
+
+/** km/h */
+export const averageSpeed = (w: Workout) => (w.duration > 0 ? (w.distance / w.duration) * 3.6 : 0);
+export const averageHr = (w: Workout) => Math.round(w.hrSum / w.hrCount);
+
+/** For sharing. */
+export const resultsText = (w: Workout) => [
+  `${w.plan ? planName(w.plan) : 'Trening'} na bieżni, ${new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}`,
+  `Czas: ${clock(w.duration)}`,
+  `Dystans: ${decimal(w.distance / 1000, 2)} km`,
+  `Średnia prędkość: ${decimal(averageSpeed(w))} km/h`,
+  `Kalorie: ${calories(w.kcal)} kcal`,
+  w.hrCount > 0 && `Tętno: średnio ${averageHr(w)}, maks. ${w.hrMax}`,
+  ...stageResults(w).map(({ stage, duration, distance }, i) =>
+    `${i + 1}. ${targetText(stage)}: ${clock(duration)}, ${decimal(distance / 1000, 2)} km`),
+].filter(Boolean).join('\n');

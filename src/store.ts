@@ -9,7 +9,7 @@ import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
   addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedGoal, movedLength, newWorkout, nextAutoSpeed,
-  nextMark, progress, restInStage, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
+  nextMark, progress, restInStage, WARNING, type Goal, type HourGoal, type HrSample, type Plan, type Stage, type Workout,
 } from './training';
 
 export type Role = 'treadmill' | 'band';
@@ -36,8 +36,10 @@ type State = Settings & {
   /** The treadmill accepted the start, but the belt does not move yet. */
   starting: boolean;
   workout: Workout | null;
+  /** The last one, until the next begins. */
+  finished: Workout | null;
   /** For the current workout, or the next one while there is none. */
-  goal: Goal | null;
+  goal: Goal | HourGoal | null;
   /** Chosen instead of a goal. The workout keeps its own copy. */
   plan: Plan | null;
   /** Also after the last stage of a plan. */
@@ -57,7 +59,7 @@ let state: State = {
   found: [],
   range: ftms.DEFAULT_RANGE,
   speed: 0, wanted: null, hr: null, auto: false, paused: false, slowPause: false, pending: null, clockStart: null, starting: false,
-  workout: null, goal: null, plan: null, goalReached: false, message: null, upsideDown: false,
+  workout: null, finished: null, goal: null, plan: null, goalReached: false, message: null, upsideDown: false,
 };
 
 const listeners = new Set<() => void>();
@@ -449,7 +451,7 @@ export const start = () => {
   if (state.plan && state.workout && !state.workout.plan && !state.paused) finishWorkout();
   clearTimeout(phaseTimer);
   ending = false;
-  set({ pending: 'start', message: null });
+  set({ pending: 'start', message: null, finished: null });
   send(ftms.START);
 };
 
@@ -591,10 +593,10 @@ export const movedStage = (
 }[key]);
 
 /** One or the other, or none. */
-export function setGoal(goal: Goal | null, plan: Plan | null = null) {
+export function setGoal(goal: Goal | HourGoal | null, plan: Plan | null = null) {
   // A belt stopped on the console leaves the workout open for a minute. A goal chosen then is for the next one.
   if (state.links.treadmill === 'on' && state.speed === 0 && !state.paused && state.workout) finishWorkout();
-  set({ goal, plan, goalReached: false });
+  set({ goal, plan, goalReached: false, finished: null });
 }
 
 function signal(sound: 'goal' | 'stage') {
@@ -605,7 +607,7 @@ function signal(sound: 'goal' | 'stage') {
 /** Only tells about it, the workout goes on. */
 function checkGoal(workout: Workout) {
   const { goal, goalReached } = state;
-  if (!goal || goalReached || workout[goal.kind] < goal.value) return;
+  if (!goal || goalReached || (goal.kind === 'hour' ? Date.now() : workout[goal.kind]) < goal.value) return;
   set({ goalReached: true });
   signal('goal');
 }
@@ -805,7 +807,11 @@ function onTreadmillData(received: ftms.TreadmillData) {
   const workout = state.workout
     ?? (speed > 0 ? newWorkout(now, state.devices.treadmill?.kcalSteps, (byApp && state.plan) || undefined) : null);
   if (workout) {
-    if (!state.workout) keepAlive(true);
+    if (!state.workout) {
+      set({ finished: null });
+      if (state.goal?.kind === 'hour' && state.goal.value <= now) set({ goal: null, message: 'Godzina celu minęła przed startem.' });
+      keepAlive(true);
+    }
     // Without this a treadmill switched off at the end would keep the Android service running.
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
@@ -894,7 +900,7 @@ function finishWorkout() {
   if (state.workout) set({ goal: null, goalReached: false, plan: state.workout.plan ? null : state.plan });
   held = null;
   warned = -1;
-  set({ workout: null, clockStart: null, paused: false, slowPause: false });
+  set({ workout: null, finished: state.workout, clockStart: null, paused: false, slowPause: false });
   keepAlive(false);
 }
 

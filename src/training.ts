@@ -71,6 +71,9 @@ export type Workout = {
 /** What to reach in one workout, in the units of `Workout`. */
 export type Goal = { kind: 'duration' | 'distance' | 'kcal'; value: number };
 
+/** Of the day, for one workout only. `value` is a time stamp. */
+export type HourGoal = { kind: 'hour'; value: number };
+
 export const GOAL_KINDS = ['duration', 'distance', 'kcal'] as const;
 const GOAL_STEPS = { duration: 60, distance: 100, kcal: 10 };
 export const FIRST_GOALS = { duration: 900, distance: 1000, kcal: 100 };

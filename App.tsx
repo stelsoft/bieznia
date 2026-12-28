@@ -7,21 +7,21 @@ import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
+  ActivityIndicator, Animated, AppState, FlatList, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, useWindowDimensions, View,
   type GestureResponderEvent,
 } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
 import {
-  calories, clock, decimal, GOALS, goalText, planName, planText, short, stageText, targetText,
+  averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, planName, planText, resultsText, short, stageText, targetText,
 } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
 import {
   FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, progress, stageResults, WARNING,
-  type Goal, type Plan, type Stage,
+  type Goal, type HourGoal, type Plan, type Stage, type Workout,
 } from './src/training';
 
 const BLUETOOTH: Partial<Record<BleState, string>> = {
@@ -80,7 +80,11 @@ export default function App() {
 
 function Main() {
   const s = useStore();
-  const [sheet, setSheet] = useState<Role | 'settings' | 'goal' | null>(null);
+  const [sheet, setSheet] = useState<Role | 'settings' | 'goal' | 'results' | null>(null);
+  // Never over another sheet: iOS shows one at a time. A new workout closes it, or it would cover STOP.
+  useEffect(() => {
+    setSheet((open) => (s.finished ? open ?? 'results' : open === 'results' ? null : open));
+  }, [s.finished]);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
@@ -156,7 +160,10 @@ function Main() {
           disabled={!connected || s.pending !== null} onPress={store.start}
         />
       )}
-      <Hour style={landscape ? styles.side : styles.hour} />
+      <Hour
+        style={landscape ? styles.side : styles.hour} reached={s.goalReached}
+        goal={s.goal?.kind === 'hour' ? hour(s.goal.value) : undefined}
+      />
       {/* STOP waits only for its own answer, never for the one to another button. */}
       {running || s.paused ? (
         <MainButton
@@ -335,6 +342,7 @@ function Main() {
       {dimmed && s.dimLevel > 90 && <View style={[styles.dim, { opacity: 1 - (100 - s.dimLevel) / 10 }]} />}
       {(sheet === 'treadmill' || sheet === 'band') && <Picker role={sheet} onClose={() => setSheet(null)} />}
       {sheet === 'goal' && <GoalSheet onClose={() => setSheet(null)} />}
+      {sheet === 'results' && s.finished && <Results workout={s.finished} onClose={() => setSheet(null)} />}
       {sheet === 'settings' && <Settings onClose={() => setSheet(null)} />}
     </View>
   );
@@ -546,17 +554,26 @@ function Time({ duration, start, ...stat }: {
 }
 
 /** The status bar with the hour is hidden on a phone that lies on its side or stands upside down. */
-function Hour({ style }: { style: React.ComponentProps<typeof View>['style'] }) {
-  const read = () => new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-  const [hour, setHour] = useState(read);
+function Hour({ style, goal, reached }: {
+  style: React.ComponentProps<typeof View>['style'];
+  goal?: string;
+  reached: boolean;
+}) {
+  const read = () => hour(Date.now());
+  const [now, setNow] = useState(read);
+  const lit = useBlink(!!goal && reached);
+  const dark = lit && { color: colors.background };
   useEffect(() => {
-    const timer = setInterval(() => setHour(read()), 1000);
+    const timer = setInterval(() => setNow(read()), 1000);
     return () => clearInterval(timer);
   }, []);
   return (
-    <View style={[styles.tile, style]} accessible accessibilityLabel={`Godzina: ${hour}`}>
-      <Text style={styles.label}>Godzina</Text>
-      <Text style={styles.hourText} numberOfLines={1} adjustsFontSizeToFit>{hour}</Text>
+    <View
+      style={[styles.tile, style, lit && { backgroundColor: colors.text }]} accessible
+      accessibilityLabel={`Godzina: ${now}${goal ? `, cel ${goal}${reached ? ' osiągnięty' : ''}` : ''}`}
+    >
+      <Text style={[styles.label, dark]} numberOfLines={1} adjustsFontSizeToFit>{goal ? `cel ${goal}` : 'Godzina'}</Text>
+      <Text style={[styles.hourText, dark]} numberOfLines={1} adjustsFontSizeToFit>{now}</Text>
     </View>
   );
 }
@@ -755,9 +772,16 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
 }
 
 /** A saved training or a value for this one workout. */
+const MINUTE = 60_000;
+/** On the full minute, as the clock shows it. */
+const minutesFromNow = (minutes: number) => Math.floor(Date.now() / MINUTE + minutes) * MINUTE;
+
 function GoalSheet({ onClose }: { onClose: () => void }) {
   const { goal, goals, plan, plans } = useStore();
-  const choose = (next: Goal | null, nextPlan?: Plan) => {
+  // Not saved like the other goals: the hour of the last workout is over.
+  const [end, setEnd] = useState(() => minutesFromNow(15));
+  const until: HourGoal = { kind: 'hour', value: end };
+  const choose = (next: Goal | HourGoal | null, nextPlan?: Plan) => {
     store.setGoal(next, nextPlan);
     onClose();
   };
@@ -785,6 +809,15 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
             </View>
           );
         })}
+        <View style={styles.row}>
+          <Setting
+            label="Koniec" unit="godzina" value={hour(end)}
+            onChange={(direction) => setEnd((was) => Math.max(minutesFromNow(1), was + direction * MINUTE))}
+          />
+          <Tile style={styles.pick} label={`Ustaw cel ${goalText(until)}`} onPress={() => choose(until)}>
+            <Text style={styles.chipText}>Ustaw</Text>
+          </Tile>
+        </View>
         <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
         {plans.map((item, i) => <PlanTile key={i} plan={item} onPress={() => choose(null, item)} />)}
         {!plans.length && <Text style={styles.hint}>Treningi z etapami dodasz w ustawieniach.</Text>}
@@ -1110,32 +1143,72 @@ function Settings({ onClose }: { onClose: () => void }) {
               <Text style={[styles.result, { color: colors.distance }]}>{decimal(w.distance / 1000, 2)} km</Text>
               {w.duration > 0 && (
                 <Text style={[styles.result, { color: colors.speed }]}>
-                  śr. {decimal((w.distance / w.duration) * 3.6)} km/h
+                  śr. {decimal(averageSpeed(w))} km/h
                 </Text>
               )}
               <Text style={[styles.result, { color: colors.kcal }]}>{calories(w.kcal)} kcal</Text>
               {w.hrCount > 0 && (
                 <Text style={[styles.result, { color: colors.heart }]}>
-                  tętno śr. {Math.round(w.hrSum / w.hrCount)}, maks. {w.hrMax}
+                  tętno śr. {averageHr(w)}, maks. {w.hrMax}
                 </Text>
               )}
             </View>
-            {stageResults(w).map(({ stage, duration, distance, hr }, i) => (
-              <View key={i} style={styles.stageResult}>
-                <Text style={[styles.stageCell, styles.stageName]} numberOfLines={1} adjustsFontSizeToFit>
-                  {i + 1}. {targetText(stage)}
-                </Text>
-                <Text style={styles.stageCell} numberOfLines={1}>{clock(duration)}</Text>
-                <Text style={[styles.stageCell, { color: colors.distance }]} numberOfLines={1} adjustsFontSizeToFit>
-                  {decimal(distance / 1000, 2)} km
-                </Text>
-                <Text style={[styles.stageCell, { color: colors.heart }]} numberOfLines={1}>{hr ?? '--'}</Text>
-              </View>
-            ))}
+            <StageResults workout={w} />
           </View>
         )}
       />
       {editing !== null && s.plans[editing] && <PlanEditor index={editing} onClose={() => setEditing(null)} />}
+    </Sheet>
+  );
+}
+
+function StageResults({ workout }: { workout: Workout }) {
+  return stageResults(workout).map(({ stage, duration, distance, hr }, i) => (
+    <View key={i} style={styles.stageResult}>
+      <Text style={[styles.stageCell, styles.stageName]} numberOfLines={1} adjustsFontSizeToFit>
+        {i + 1}. {targetText(stage)}
+      </Text>
+      <Text style={styles.stageCell} numberOfLines={1}>{clock(duration)}</Text>
+      <Text style={[styles.stageCell, { color: colors.distance }]} numberOfLines={1} adjustsFontSizeToFit>
+        {decimal(distance / 1000, 2)} km
+      </Text>
+      <Text style={[styles.stageCell, { color: colors.heart }]} numberOfLines={1}>{hr ?? '--'}</Text>
+    </View>
+  ));
+}
+
+/** Opens by itself after a workout. */
+function Results({ workout: w, onClose }: { workout: Workout; onClose: () => void }) {
+  const share = () => {
+    Share.share({ message: resultsText(w) }).catch((e) => Sentry.captureException(e));
+  };
+  return (
+    <Sheet
+      title="Wyniki treningu" onClose={onClose}
+      action={
+        <Tile style={styles.share} label="Udostępnij" onPress={share}>
+          <Text style={styles.chipText}>Udostępnij</Text>
+        </Tile>
+      }
+    >
+      <ScrollView contentContainerStyle={styles.settings}>
+        {w.plan && <Text style={[styles.itemText, { color: colors.auto }]}>{planName(w.plan)}</Text>}
+        <View style={styles.row}>
+          <Stat label="Czas" low value={clock(w.duration)} />
+          <Stat label="Km" low value={decimal(w.distance / 1000, 2)} color={colors.distance} />
+        </View>
+        <View style={styles.row}>
+          <Stat label="Średnio km/h" low value={decimal(averageSpeed(w))} color={colors.speed} />
+          <Stat label="Kalorie" low value={calories(w.kcal)} color={colors.kcal} />
+        </View>
+        {w.hrCount > 0 && (
+          <View style={styles.row}>
+            <Stat label="Tętno średnie" low value={String(averageHr(w))} color={colors.heart} />
+            <Stat label="Tętno maks." low value={String(w.hrMax)} color={colors.heart} />
+          </View>
+        )}
+        <StageResults workout={w} />
+      </ScrollView>
     </Sheet>
   );
 }
@@ -1254,6 +1327,7 @@ const styles = StyleSheet.create({
   stageCell: { flex: 1, color: colors.text, fontSize: 15, fontFamily: fonts.medium, textAlign: 'right' },
   stageName: { flex: 1.6, color: colors.muted, textAlign: 'left' },
   pick: { width: 84 },
+  share: { height: 44, paddingHorizontal: 14 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bubble: {
     width: 24, height: 18, borderRadius: 6, backgroundColor: colors.text,
