@@ -732,7 +732,7 @@ test('trainings can be added, changed and removed', () => {
   store.removePlan(0);
 });
 
-test('without a pause of its own the belt slows down to its minimum and the workout stands still', async () => {
+test('without a pause of its own the belt slows down to its minimum and the workout counts on', async () => {
   const fresh = async () => {
     store.forget('treadmill');
     store.choose('treadmill', { id: 'T', name: 'T' });
@@ -759,11 +759,11 @@ test('without a pause of its own the belt slows down to its minimum and the work
   assert.equal(state().pending, 'pause');
   const { distance, startedAt } = state().workout!;
   belt(0.8);
-  assert.deepEqual([state().pending, state().paused, state().slowPause, state().clockStart, message()], [null, true, true, null, null]);
+  assert.deepEqual([state().pending, state().paused, state().slowPause, message()], [null, true, true, null]);
   const now = Date.now();
   const clock = mock.method(Date, 'now', () => now + 3000);
   belt(0.8);
-  assert.equal(state().workout!.distance, distance, 'nothing is added');
+  assert.ok(state().workout!.distance > distance, 'like on the treadmill');
   clock.mock.restore();
 
   ble.writes.length = 0;
@@ -808,4 +808,40 @@ test('without a pause of its own the belt slows down to its minimum and the work
   answer(HALT, 3);
   assert.deepEqual(ble.writes, ['8 2', '2 80 0'], 'refused as unknown');
   assert.equal(message(), null);
+});
+
+test('a slow pause: time and distance as on the treadmill, the stage waits', () => {
+  const { go, speeds, begin, press, end } = ride();
+  const state = store.useStore;
+  const now = () => progress(state().workout!, state().speed)!;
+  begin();
+  store.setGoal(null, { name: '', rounds: 1, stages: [stage({}), stage({ speed: 4 })] });
+  press();
+  go(5, 30);
+  store.pause();
+  answer(HALT, 2);
+  answer(SPEED, OK);
+  go(5);
+  const { left } = now();
+  const { duration, distance } = state().workout!;
+  go(0.8, 100);
+  assert.equal(state().workout!.duration, duration + 100);
+  assert.ok(Math.abs(state().workout!.distance - distance - 22) < 2);
+  assert.notEqual(state().clockStart, null);
+  assert.equal(now().index, 0);
+  assert.equal(now().left, left);
+
+  ble.writes.length = 0;
+  press();
+  go(0.8);
+  go(5, 19);
+  assert.deepEqual([now().index, now().left], [0, left - 20]);
+  go(5, left - 20);
+  assert.equal(now().index, 1);
+  go(4, 10);
+  assert.deepEqual(speeds(), [5, 4]);
+  const [first, second] = stageResults(state().workout!);
+  assert.deepEqual([first.duration, second.duration], [60, 10]);
+  assert.ok(Math.abs(first.distance - 83) < 3, String(first.distance));
+  end();
 });

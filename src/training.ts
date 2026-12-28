@@ -108,11 +108,24 @@ export function movedLength(goal: Goal, direction: 1 | -1): Goal {
   return { kind: 'duration', value: Math.min(36_000, Math.max(10, goal.value + direction * step)) };
 }
 
-/** Totals of the workout at the moment a stage began. */
-export type Mark = Pick<Workout, 'duration' | 'distance' | 'kcal' | 'hrSum' | 'hrCount'>;
+type Totals = Pick<Workout, 'duration' | 'distance' | 'kcal' | 'hrSum' | 'hrCount'>;
+/** Totals of the workout at the moment a stage began, and what pauses on a moving belt added since: not a part of the stage. */
+export type Mark = Totals & { rest?: Totals };
 
 export const nextMark = ({ duration, distance, kcal, hrSum, hrCount }: Workout): Mark =>
   ({ duration, distance, kcal, hrSum, hrCount });
+
+const since = (mark: Mark, now: Totals, key: keyof Totals) => now[key] - mark[key] - (mark.rest?.[key] ?? 0);
+
+/** A pause on a moving belt: the workout goes on like the counters of the treadmill, only its stage waits. */
+export function restInStage(before: Workout, now: Workout): Workout {
+  const mark = now.marks.at(-1)!;
+  const added = (key: keyof Totals) => (mark.rest?.[key] ?? 0) + now[key] - before[key];
+  const rest = {
+    duration: added('duration'), distance: added('distance'), kcal: added('kcal'), hrSum: added('hrSum'), hrCount: added('hrCount'),
+  };
+  return { ...now, marks: [...now.marks.slice(0, -1), { ...mark, rest }] };
+}
 
 /** Where the workout is in its plan. After the last stage that stage stays the current one, `done`. */
 export function progress(w: Workout, speed: number) {
@@ -123,10 +136,10 @@ export function progress(w: Workout, speed: number) {
   const index = Math.min(w.marks.length, total) - 1;
   const stage = stages[index % stages.length];
   const { kind, value } = stage.goal;
-  const passed = w[kind] - w.marks[index][kind];
+  const passed = since(w.marks[index], w, kind);
   const left = done ? 0 : Math.max(0, value - passed);
   const perSecond = kind === 'duration' ? 1 : kind === 'distance' ? speed / 3.6
-    : passed / (w.duration - w.marks[index].duration);
+    : passed / since(w.marks[index], w, 'duration');
   return {
     index, total, stage, left, done,
     next: index + 1 < total ? stages[(index + 1) % stages.length] : null,
@@ -141,12 +154,12 @@ export function stageResults(w: Workout) {
   const { stages, rounds } = w.plan;
   return w.marks.slice(0, stages.length * rounds).map((from, i) => {
     const to = w.marks[i + 1] ?? w;
-    const beats = to.hrCount - from.hrCount;
+    const beats = since(from, to, 'hrCount');
     return {
       stage: stages[i % stages.length],
-      duration: to.duration - from.duration,
-      distance: to.distance - from.distance,
-      hr: beats > 0 ? Math.round((to.hrSum - from.hrSum) / beats) : null,
+      duration: since(from, to, 'duration'),
+      distance: since(from, to, 'distance'),
+      hr: beats > 0 ? Math.round(since(from, to, 'hrSum') / beats) : null,
     };
   });
 }
@@ -161,11 +174,6 @@ export const newWorkout = (startedAt: number, kcalSteps: KcalStep[] = [], plan?:
 // The treadmill resets its counters on every start, so a drop means counting from zero again.
 const gained = (before: number | undefined, now: number) =>
   before === undefined || now < before ? now : now - before;
-
-function metresPerKcal(steps: KcalStep[]) {
-  const total = (key: keyof KcalStep) => steps.reduce((sum, step) => sum + step[key], 0);
-  return steps.length ? total('metres') / total('kcal') : 17;
-}
 
 export function addToWorkout(
   w: Workout, before: TreadmillData, now: TreadmillData, bpm: number | null, seconds: number,
@@ -187,7 +195,8 @@ export function addToWorkout(
   // The first number and the one after a break in the connection say nothing about the pace.
   const steady = before.kcal !== undefined && !kcalReset && seconds > 0 && seconds < 5;
   const kcalSteps = kcalStep && steady ? [...w.kcalSteps.slice(-2), { kcal: kcalStep, metres }] : w.kcalSteps;
-  const pace = metresPerKcal(kcalSteps);
+  const total = (key: keyof KcalStep) => kcalSteps.reduce((sum, step) => sum + step[key], 0);
+  const pace = kcalSteps.length ? total('metres') / total('kcal') : 17;
   const most = Math.max(1, ...kcalSteps.map((s) => s.kcal)) - 0.001;
   // Ahead of the treadmill the number slows down instead of waiting for it.
   const ahead = w.kcal - (countedKcal + sinceKcal / pace);
@@ -207,15 +216,5 @@ export function addToWorkout(
     hrSum: w.hrSum + (bpm ?? 0),
     hrCount: w.hrCount + (bpm ? 1 : 0),
     hrMax: Math.max(w.hrMax, bpm ?? 0),
-  };
-}
-
-/** A pause on a moving belt: nothing is added, but the treadmill goes on towards the next step of its counters. */
-export function restInWorkout(w: Workout, before: TreadmillData, now: TreadmillData, seconds: number): Workout {
-  const { sinceCount, sinceKcal, kcalSteps } = addToWorkout(w, before, now, null, seconds);
-  return {
-    ...w, sinceCount, sinceKcal, kcalSteps,
-    counted: w.distance - sinceCount,
-    countedKcal: w.kcal - sinceKcal / metresPerKcal(kcalSteps),
   };
 }

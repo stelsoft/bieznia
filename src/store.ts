@@ -8,7 +8,7 @@ import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
   addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedGoal, movedLength, newWorkout, nextAutoSpeed,
-  nextMark, progress, restInWorkout, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
+  nextMark, progress, restInStage, WARNING, type Goal, type HrSample, type Plan, type Stage, type Workout,
 } from './training';
 
 export type Role = 'treadmill' | 'band';
@@ -734,8 +734,8 @@ function onTreadmillData(bytes: number[]) {
     // Without this a treadmill switched off at the end would keep the Android service running.
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
-    const next = state.slowPause ? restInWorkout(workout, before, data, seconds)
-      : addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
+    const added = addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
+    const next = state.slowPause && workout.plan ? restInStage(workout, added) : added;
     if (next.kcalSteps !== workout.kcalSteps) {
       const { treadmill } = state.devices;
       if (treadmill) setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, kcalSteps: next.kcalSteps } } });
@@ -752,9 +752,8 @@ function onTreadmillData(bytes: number[]) {
       const steady = offsets.slice(0, -15);
       Sentry.logger.info('treadmill: clock', { spread_ms: Math.max(...steady) - Math.min(...steady) });
     }
-    const running = speed > 0 && !state.slowPause;
-    offsets = running ? [...offsets.slice(-59), now - next.duration * 1000] : [];
-    set({ workout: next, clockStart: running ? clockStart(offsets) : null });
+    offsets = speed > 0 ? [...offsets.slice(-59), now - next.duration * 1000] : [];
+    set({ workout: next, clockStart: speed > 0 ? clockStart(offsets) : null });
     if (byApp) started(next, fresh);
     else if (fresh && state.plan) set({ message: 'Etapy ruszają tylko po START w aplikacji.' });
     checkGoal(next);
