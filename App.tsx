@@ -14,7 +14,7 @@ import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
 import {
-  averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, planName, planText, resultsText, short, stageText, targetText,
+  agoText, averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, planName, planText, resultsText, short, stageText, targetText,
 } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
@@ -1154,9 +1154,7 @@ function Settings({ onClose }: { onClose: () => void }) {
             <View style={styles.header}>
               <View style={styles.fill}>
                 {w.plan && <Text style={[styles.itemText, { color: colors.auto }]}>{planName(w.plan)}</Text>}
-                <Text style={styles.itemText}>
-                  {new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
-                </Text>
+                <Text style={styles.itemText}>{agoText(w.startedAt)}</Text>
               </View>
               <ShareButton workout={w} />
             </View>

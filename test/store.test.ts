@@ -62,6 +62,7 @@ registerHooks({
 });
 
 const store = await import('../src/store.ts');
+const { agoText } = await import('../src/format.ts');
 const { movedGoal, movedLength, progress, stageResults } = await import('../src/training.ts');
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -553,6 +554,20 @@ test('an hour as the goal signals at that hour and is dropped when it passed bef
     assert.equal(store.useStore().goal, null);
     assert.match(message()!, /minęła/);
     assert.deepEqual(sounds, ['goal']);
+  } finally {
+    at.mock.restore();
+  }
+});
+
+test('history dates are relative for a week, by calendar days', () => {
+  const at = mock.method(Date, 'now', () => new Date(2026, 9, 26, 0, 10).getTime()); // the night after a clock change
+  const ago = (day: number, h: number, minute: number) => agoText(new Date(2026, 9, day, h, minute).getTime());
+  try {
+    assert.equal(ago(26, 0, 5), 'dzisiaj o 00:05');
+    assert.equal(ago(25, 0, 5), 'wczoraj o 00:05');
+    assert.equal(ago(24, 23, 50), '2 dni temu o 23:50');
+    assert.equal(ago(20, 18, 5), '6 dni temu o 18:05');
+    assert.match(ago(19, 18, 5), /19 .*2026.*18:05/);
   } finally {
     at.mock.restore();
   }

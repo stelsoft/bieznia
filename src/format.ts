@@ -22,6 +22,17 @@ export const GOALS = {
 
 export const hour = (time: number) => new Date(time).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
 
+export const dateText = (time: number) => new Date(time).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' });
+
+/** By calendar days: a workout at 23:50 was yesterday ten minutes later. */
+export function agoText(time: number) {
+  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+  // Rounded, because a day with a clock change lasts 23 or 25 hours.
+  const days = Math.round((midnight(Date.now()) - midnight(time)) / 86_400_000);
+  if (days < 0 || days > 6) return dateText(time);
+  return `${['dzisiaj', 'wczoraj'][days] ?? `${days} dni temu`} o ${hour(time)}`;
+}
+
 export const goalText = ({ kind, value }: Goal | HourGoal) =>
   (kind === 'hour' ? `do ${hour(value)}` : `${GOALS[kind].text(value)} ${GOALS[kind].unit}`);
 
@@ -58,7 +69,7 @@ export const averageHr = (w: Workout) => Math.round(w.hrSum / w.hrCount);
 
 /** For sharing. */
 export const resultsText = (w: Workout) => [
-  `${w.plan ? planName(w.plan) : 'Trening'} na bieżni, ${new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}`,
+  `${w.plan ? planName(w.plan) : 'Trening'} na bieżni, ${dateText(w.startedAt)}`,
   `Czas: ${clock(w.duration)}`,
   `Dystans: ${decimal(w.distance / 1000, 2)} km`,
   `Średnia prędkość: ${decimal(averageSpeed(w))} km/h`,
