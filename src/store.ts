@@ -8,7 +8,7 @@ import * as fitshow from './fitshow';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
-  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedGoal, movedLength, newWorkout, nextAutoSpeed,
+  addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedLength, newWorkout, nextAutoSpeed,
   nextMark, progress, restInStage, WARNING, type Goal, type HourGoal, type HrSample, type Plan, type Stage, type Workout,
 } from './training';
 
@@ -571,8 +571,7 @@ export const changeDimLevel = (direction: 1 | -1) =>
 
 // ---- Goal ----
 
-export const changeGoal = (kind: Goal['kind'], direction: 1 | -1) =>
-  setSettings({ goals: { ...state.goals, [kind]: movedGoal({ kind, value: state.goals[kind] }, direction).value } });
+export const changeGoal = ({ kind, value }: Goal) => setSettings({ goals: { ...state.goals, [kind]: value } });
 
 export const addPlan = () => setSettings({
   plans: [...state.plans, { name: `Trening ${state.plans.length + 1}`, rounds: 1, stages: [FIRST_STAGE] }],

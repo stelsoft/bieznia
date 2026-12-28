@@ -62,7 +62,7 @@ registerHooks({
 });
 
 const store = await import('../src/store.ts');
-const { movedLength, progress, stageResults } = await import('../src/training.ts');
+const { movedGoal, movedLength, progress, stageResults } = await import('../src/training.ts');
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const receive = (characteristic: string, value: number[]) =>
@@ -746,8 +746,8 @@ test('stages wait for START in the app', () => {
 });
 
 test('the last values of a goal are kept', () => {
-  store.changeGoal('duration', 1);
-  store.changeGoal('distance', -1);
+  store.changeGoal(movedGoal({ kind: 'duration', value: 900 }, 1));
+  store.changeGoal(movedGoal({ kind: 'distance', value: 1000 }, -1));
   assert.deepEqual(JSON.parse(files.settings).goals, { duration: 960, distance: 900, kcal: 100 });
 });
 

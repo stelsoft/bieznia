@@ -20,7 +20,7 @@ import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
 import {
-  FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, progress, stageResults, WARNING,
+  FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, movedGoal, progress, stageResults, WARNING,
   type Goal, type HourGoal, type Plan, type Stage, type Workout,
 } from './src/training';
 
@@ -425,8 +425,13 @@ function Tile({ label, always, repeat, selected, busy, disabled, style, onTouchS
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const release = () => clearTimeout(timer.current);
   useEffect(() => release, []);
+  // The one from the latest render: each repeat starts from the value left by the previous one.
+  const latest = useRef(onPress);
+  useEffect(() => {
+    latest.current = onPress;
+  });
   const press = (delay: number) => {
-    onPress();
+    latest.current();
     timer.current = setTimeout(() => press(Math.max(60, delay - 20)), delay);
   };
   return (
@@ -554,19 +559,25 @@ function Time({ duration, start, ...stat }: {
 }
 
 /** The status bar with the hour is hidden on a phone that lies on its side or stands upside down. */
+/** When the current minute began. */
+function useMinute() {
+  const read = () => Math.floor(Date.now() / 60_000) * 60_000;
+  const [minute, setMinute] = useState(read);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute(read()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return minute;
+}
+
 function Hour({ style, goal, reached }: {
   style: React.ComponentProps<typeof View>['style'];
   goal?: string;
   reached: boolean;
 }) {
-  const read = () => hour(Date.now());
-  const [now, setNow] = useState(read);
+  const now = hour(useMinute());
   const lit = useBlink(!!goal && reached);
   const dark = lit && { color: colors.background };
-  useEffect(() => {
-    const timer = setInterval(() => setNow(read()), 1000);
-    return () => clearInterval(timer);
-  }, []);
   return (
     <View
       style={[styles.tile, style, lit && { backgroundColor: colors.text }]} accessible
@@ -645,15 +656,16 @@ function Adjust({ label, unit, value, note, reached, disabled, onChange }: {
   );
 }
 
-function Setting({ label, unit, value, color = colors.text, onChange }: {
+function Setting({ label, unit, value, wide, color = colors.text, onChange }: {
   label: string;
   unit: string;
   value: string;
+  wide?: boolean;
   color?: string;
   onChange: (direction: 1 | -1) => void;
 }) {
   return (
-    <View style={[styles.tile, styles.setting]}>
+    <View style={[styles.tile, styles.setting, wide && styles.settingWide]}>
       <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{`${label}, ${unit}`}</Text>
       <View style={styles.settingRow}>
         <Tile repeat style={styles.settingStep} label={`${label}: mniej`} onPress={() => onChange(-1)}>
@@ -772,15 +784,19 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
 }
 
 /** A saved training or a value for this one workout. */
-const MINUTE = 60_000;
-/** On the full minute, as the clock shows it. */
-const minutesFromNow = (minutes: number) => Math.floor(Date.now() / MINUTE + minutes) * MINUTE;
-
 function GoalSheet({ onClose }: { onClose: () => void }) {
   const { goal, goals, plan, plans } = useStore();
-  // Not saved like the other goals: the hour of the last workout is over.
-  const [end, setEnd] = useState(() => minutesFromNow(15));
-  const until: HourGoal = { kind: 'hour', value: end };
+  const minute = useMinute();
+  // The length and the hour are one goal. Set only when the hour was changed last: then it stays, and the length gets shorter.
+  const [end, setEnd] = useState<number | null>(null);
+  const duration = end === null ? goals.duration : Math.max(60, (end - minute) / 1000);
+  const until = minute + duration * 1000;
+  const time: Goal | HourGoal = end === null ? { kind: 'duration', value: duration } : { kind: 'hour', value: until };
+  const moveTime = (direction: 1 | -1, byHour: boolean) => {
+    const next = movedGoal({ kind: 'duration', value: duration }, direction);
+    store.changeGoal(next);
+    setEnd(byHour ? minute + next.value * 1000 : null);
+  };
   const choose = (next: Goal | HourGoal | null, nextPlan?: Plan) => {
     store.setGoal(next, nextPlan);
     onClose();
@@ -794,14 +810,24 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
           </Tile>
         )}
         <Text style={styles.section} accessibilityRole="header">Tylko na ten raz</Text>
-        {GOAL_KINDS.map((kind) => {
+        <View style={styles.row}>
+          <Setting
+            label={GOALS.duration.label} unit={GOALS.duration.unit} value={GOALS.duration.text(duration)}
+            onChange={(direction) => moveTime(direction, false)}
+          />
+          <Setting wide label="Koniec" unit="godzina" value={hour(until)} onChange={(direction) => moveTime(direction, true)} />
+        </View>
+        <Tile style={styles.actionLow} label={`Ustaw cel ${goalText(time)}`} onPress={() => choose(time)}>
+          <Text style={styles.actionText}>Ustaw {goalText(time)}</Text>
+        </Tile>
+        {(['distance', 'kcal'] as const).map((kind) => {
           const own = { kind, value: goals[kind] };
           return (
             <View key={kind} style={styles.row}>
               <Setting
                 label={GOALS[kind].label} unit={GOALS[kind].unit} value={GOALS[kind].text(own.value)}
                 color={GOAL_COLORS[kind]}
-                onChange={(direction) => store.changeGoal(kind, direction)}
+                onChange={(direction) => store.changeGoal(movedGoal(own, direction))}
               />
               <Tile style={styles.pick} label={`Ustaw cel ${goalText(own)}`} onPress={() => choose(own)}>
                 <Text style={styles.chipText}>Ustaw</Text>
@@ -809,15 +835,6 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
             </View>
           );
         })}
-        <View style={styles.row}>
-          <Setting
-            label="Koniec" unit="godzina" value={hour(end)}
-            onChange={(direction) => setEnd((was) => Math.max(minutesFromNow(1), was + direction * MINUTE))}
-          />
-          <Tile style={styles.pick} label={`Ustaw cel ${goalText(until)}`} onPress={() => choose(until)}>
-            <Text style={styles.chipText}>Ustaw</Text>
-          </Tile>
-        </View>
         <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
         {plans.map((item, i) => <PlanTile key={i} plan={item} onPress={() => choose(null, item)} />)}
         {!plans.length && <Text style={styles.hint}>Treningi z etapami dodasz w ustawieniach.</Text>}
@@ -1133,11 +1150,16 @@ function Settings({ onClose }: { onClose: () => void }) {
         data={workouts} keyExtractor={(w) => String(w.startedAt)}
         ListEmptyComponent={<Text style={styles.hint}>Tu pojawią się treningi zapisane z bieżni.</Text>}
         renderItem={({ item: w }) => (
-          <View style={[styles.tile, styles.item]} accessible>
-            {w.plan && <Text style={[styles.itemText, { color: colors.auto }]}>{planName(w.plan)}</Text>}
-            <Text style={styles.itemText}>
-              {new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
-            </Text>
+          <View style={[styles.tile, styles.item]}>
+            <View style={styles.header}>
+              <View style={styles.fill}>
+                {w.plan && <Text style={[styles.itemText, { color: colors.auto }]}>{planName(w.plan)}</Text>}
+                <Text style={styles.itemText}>
+                  {new Date(w.startedAt).toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
+                </Text>
+              </View>
+              <ShareButton workout={w} />
+            </View>
             <View style={styles.results}>
               <Text style={styles.result}>{clock(w.duration)}</Text>
               <Text style={[styles.result, { color: colors.distance }]}>{decimal(w.distance / 1000, 2)} km</Text>
@@ -1177,20 +1199,21 @@ function StageResults({ workout }: { workout: Workout }) {
   ));
 }
 
-/** Opens by itself after a workout. */
-function Results({ workout: w, onClose }: { workout: Workout; onClose: () => void }) {
+function ShareButton({ workout }: { workout: Workout }) {
   const share = () => {
-    Share.share({ message: resultsText(w) }).catch((e) => Sentry.captureException(e));
+    Share.share({ message: resultsText(workout) }).catch((e) => Sentry.captureException(e));
   };
   return (
-    <Sheet
-      title="Wyniki treningu" onClose={onClose}
-      action={
-        <Tile style={styles.share} label="Udostępnij" onPress={share}>
-          <Text style={styles.chipText}>Udostępnij</Text>
-        </Tile>
-      }
-    >
+    <Tile style={styles.share} label="Udostępnij" onPress={share}>
+      <Text style={styles.chipText}>Udostępnij</Text>
+    </Tile>
+  );
+}
+
+/** Opens by itself after a workout. */
+function Results({ workout: w, onClose }: { workout: Workout; onClose: () => void }) {
+  return (
+    <Sheet title="Wyniki treningu" onClose={onClose} action={<ShareButton workout={w} />}>
       <ScrollView contentContainerStyle={styles.settings}>
         {w.plan && <Text style={[styles.itemText, { color: colors.auto }]}>{planName(w.plan)}</Text>}
         <View style={styles.row}>
@@ -1290,6 +1313,7 @@ const styles = StyleSheet.create({
   statSmall: { position: 'absolute', left: 0, right: 0, top: '100%', marginTop: -10, textAlign: 'center', fontSize: 18, lineHeight: 20 },
   favoriteText: { color: colors.text, fontSize: 50, lineHeight: 56, fontFamily: fonts.extraBold },
   setting: { flex: 1, padding: 10, gap: 6 },
+  settingWide: { flex: 1.35 },
   settingRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
   settingStep: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.button },
   // System font: Oxanium is embedded only in heavier weights.
@@ -1328,7 +1352,7 @@ const styles = StyleSheet.create({
   stageName: { flex: 1.6, color: colors.muted, textAlign: 'left' },
   pick: { width: 84 },
   share: { height: 44, paddingHorizontal: 14 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', gap: 10 },
   bubble: {
     width: 24, height: 18, borderRadius: 6, backgroundColor: colors.text,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2.5,
