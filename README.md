@@ -1,6 +1,6 @@
 # Bieżnia
 
-Aplikacja na iOS i Androida (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS.
+Aplikacja na iOS i Androida (Expo, React Native) do bieżni Thunder RACE-BLUE i innych bieżni z Bluetooth FTMS lub FitShow.
 
 | Trening | AUTO | Ustawienia |
 |---|---|---|
@@ -76,7 +76,8 @@ Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`:
 
 ## Kod
 
-- `src/ftms.ts`: pakiety Bluetooth
+- `src/ftms.ts`: pakiety Bluetooth FTMS i tętna
+- `src/fitshow.ts`: pakiety FitShow, dla bieżni bez FTMS (gdy bieżnia ma oba, protokół wybiera się w Ustawieniach)
 - `src/training.ts`: regulator prędkości, liczenie treningu i etapów
 - `src/store.ts`: połączenia, polecenia, stan
 - `src/sentry.ts`: konfiguracja Sentry

@@ -1084,6 +1084,15 @@ function Settings({ onClose }: { onClose: () => void }) {
                 />
               </View>
             )}
+            {s.devices.treadmill?.fitshow !== undefined && (
+              <Tile
+                style={[styles.item, styles.toggle]} label={`Protokół bieżni: ${s.devices.treadmill.fitshow ? 'FitShow' : 'FTMS'}`}
+                disabled={s.links.treadmill !== 'on' || s.speed > 0} onPress={store.toggleFitshow}
+              >
+                <Text style={styles.itemText}>Protokół bieżni</Text>
+                <Text style={[styles.itemText, { color: colors.muted }]}>{s.devices.treadmill.fitshow ? 'FitShow' : 'FTMS'}</Text>
+              </Tile>
+            )}
             <UpdateTile />
             <Text style={styles.section} accessibilityRole="header">Historia treningów</Text>
           </View>

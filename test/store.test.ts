@@ -5,7 +5,7 @@ import type { Stage } from '../src/training.ts';
 
 // store.ts runs here against a fake treadmill, with the native modules replaced.
 type Handler = (event: unknown) => void;
-const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false };
+const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false, characteristics: [] as object[] };
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
@@ -38,11 +38,13 @@ const STUBS: Record<string, string> = {
     export const BleState = { Unknown: 'unknown', On: 'on' };
     const methods = {
       read: async () => [],
-      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }] }),
+      retrieveServices: async () => ({ characteristics: ble.characteristics }),
       write: async (id, service, characteristic, bytes) => {
         ble.writes.push(bytes.join(' '));
         if (ble.failWrite) throw new Error('write failed');
       },
+      writeWithoutResponse: async (id, service, characteristic, bytes) => { ble.writes.push(bytes.join(' ')); },
+      disconnect: async (peripheral) => { ble.on.onDisconnectPeripheral({ peripheral }); },
     };
     export default new Proxy(methods, {
       get: (target, name) => target[name]
@@ -72,10 +74,13 @@ const [CONTROL, SPEED, HALT] = [0, 2, 8];
 const [OK, FAILED, NO_CONTROL] = [1, 4, 5];
 const UNCONFIRMED = /nie potwierdziła zatrzymania/;
 
-mock.timers.enable({ apis: ['setTimeout'] });
+mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+
+const FTMS = [{ characteristic: '2acd' }];
 
 beforeEach(async () => {
   ble.failWrite = false;
+  ble.characteristics = FTMS;
   // It learns that a treadmill has no pause.
   store.forget('treadmill');
   store.choose('treadmill', { id: 'T', name: 'T' });
@@ -844,4 +849,125 @@ test('a slow pause: time and distance as on the treadmill, the stage waits', () 
   assert.deepEqual([first.duration, second.duration], [60, 10]);
   assert.ok(Math.abs(first.distance - 83) < 3, String(first.distance));
   end();
+});
+
+const FITSHOW = [
+  { service: 'fff0', characteristic: 'fff1', properties: { Notify: 'Notify' } },
+  { service: 'fff0', characteristic: 'fff2', properties: { WriteWithoutResponse: 'WriteWithoutResponse' } },
+];
+const STATE = '2 81 81 3';
+const packet = (...command: number[]) => [2, ...command, command.reduce((sum, byte) => sum ^ byte, 0), 3];
+const fitshow = (...command: number[]) => receive('fff1', packet(...command));
+/** As recorded on the THUNDER: kilometres per hour, seconds, 1400 m, 100 kcal, steps, heart rate. */
+const running = (speed: number, seconds: number, incline = 0) =>
+  fitshow(81, 3, speed * 10, incline, seconds & 255, seconds >> 8, 120, 5, 232, 3, 214, 6, 99, 0);
+
+async function connectFitshow(characteristics: object[] = FITSHOW) {
+  store.forget('treadmill');
+  ble.characteristics = characteristics;
+  ble.writes.length = 0;
+  store.choose('treadmill', { id: 'T', name: 'T' });
+  await flush();
+}
+
+test('a treadmill without FTMS works over FitShow', async () => {
+  await connectFitshow();
+  assert.deepEqual(ble.writes, ['2 80 2 82 3']);
+  assert.equal(store.useStore().links.treadmill, 'connecting');
+  fitshow(80, 2, 160, 10, 0);
+  fitshow(81, 0);
+  mock.timers.tick(500);
+  await flush();
+  assert.equal(store.useStore().links.treadmill, 'on');
+  assert.deepEqual(store.useStore().range, { min: 1, max: 16, step: 0.1 });
+
+  ble.writes.length = 0;
+  store.start();
+  assert.deepEqual(ble.writes, ['2 83 1 0 0 0 0 0 0 0 0 82 3']);
+  fitshow(83, 1, 3);
+  assert.equal(store.useStore().starting, true);
+  fitshow(81, 2, 3);
+  assert.equal(store.useStore().speed, 0);
+  running(4, 957, 3);
+  const { speed, workout } = store.useStore();
+  assert.deepEqual([speed, workout!.duration, workout!.distance, Math.round(workout!.kcal)], [4, 957, 1400, 100]);
+
+  ble.writes.length = 0;
+  store.setSpeed(5.5);
+  mock.timers.tick(300);
+  assert.deepEqual(ble.writes, ['2 83 2 55 3 101 3']); // with the incline from the treadmill
+  fitshow(83, 2, 55, 3);
+  running(5.5, 958, 3);
+  assert.equal(store.useStore().wanted, null);
+  mock.timers.tick(500);
+  assert.equal(ble.writes.at(-1), STATE);
+
+  store.stop();
+  assert.equal(ble.writes.at(-1), '2 83 3 80 3');
+  fitshow(83, 3);
+  fitshow(81, 4, 20, 0, 0, 0, 120, 5, 232, 3, 214, 6, 99, 0);
+  assert.equal(store.useStore().speed, 2);
+  fitshow(81, 0);
+  assert.equal(store.useStore().workout, null);
+  mock.timers.tick(3000);
+  assert.equal(message(), null);
+});
+
+test('a pause over FitShow slows the belt down, an unanswered stop warns', async () => {
+  await connectFitshow();
+  fitshow(80, 2, 140, 8, 0);
+  running(4, 10);
+  mock.timers.tick(500);
+  await flush();
+  ble.writes.length = 0;
+  store.pause();
+  assert.deepEqual(ble.writes, ['2 83 2 8 0 89 3']);
+  fitshow(83, 2, 8, 0);
+  running(0.8, 11);
+  assert.equal(store.useStore().slowPause, true);
+  store.start();
+  mock.timers.tick(300);
+  assert.equal(ble.writes.includes('2 83 2 40 0 121 3'), true);
+  store.stop();
+  mock.timers.tick(3000);
+  assert.match(message()!, UNCONFIRMED);
+});
+
+test('a device with the same service and another protocol is refused', async () => {
+  await connectFitshow();
+  for (let i = 0; i < 8; i++) {
+    receive('fff1', [0xf0, 0xb0, 1, 1, 0xa2]);
+    receive('fff1', [2, 81, 0, 80, 3]); // wrong checksum
+    mock.timers.tick(500);
+    await flush();
+  }
+  assert.equal(store.useStore().devices.treadmill, undefined);
+  assert.match(message()!, /ani FitShow/);
+  ble.writes.length = 0;
+  mock.timers.tick(5000);
+  assert.deepEqual(ble.writes, []);
+});
+
+test('a treadmill with both protocols starts with FTMS and can be switched', async () => {
+  await connectFitshow([...FTMS, ...FITSHOW]);
+  assert.deepEqual(ble.writes, ['0']);
+  assert.equal(store.useStore().devices.treadmill!.fitshow, false);
+  receive('2acd', [0, 0, 0, 0]);
+
+  store.toggleFitshow();
+  await flush();
+  fitshow(80, 2, 140, 8, 0);
+  fitshow(81, 0);
+  mock.timers.tick(500);
+  await flush();
+  assert.equal(store.useStore().links.treadmill, 'on');
+  assert.equal(ble.writes.at(-1), '2 80 2 82 3');
+  receive('2acd', [0, 0, 0x2c, 0x01]);
+  assert.equal(store.useStore().speed, 0);
+
+  store.toggleFitshow();
+  await flush();
+  assert.equal(ble.writes.at(-1), '0');
+  mock.timers.tick(1000);
+  assert.equal(ble.writes.at(-1), '0');
 });

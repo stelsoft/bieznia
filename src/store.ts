@@ -1,9 +1,10 @@
 import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
-import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
+import BleManager, { BleState, type Peripheral, type PeripheralInfo } from 'react-native-ble-manager';
 import { playSound } from './alert';
 import { keepAlive, showWorkout } from './background';
+import * as fitshow from './fitshow';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
@@ -152,12 +153,23 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
   // No service filter: with one, the library never answers when the service is missing.
   const info = await BleManager.retrieveServices(device.id);
   if (stale()) return;
-  if (!info.characteristics?.some((c) => c.characteristic === REQUIRED[role])) {
+  const supported = info.characteristics?.some((c) => c.characteristic === REQUIRED[role]);
+  if (role === 'treadmill') {
+    const channels = fitshowChannels(info);
+    if (supported && channels && device.fitshow === undefined) {
+      setSettings({ devices: { ...state.devices, treadmill: { ...state.devices.treadmill!, fitshow: false } } });
+    }
+    if (channels && (device.fitshow || !supported)) {
+      const answers = await setUpFitshow(device, channels, stale);
+      if (stale() || answers) return;
+    }
+  }
+  if (!supported || device.fitshow) {
     forget(role);
     const services = info.services?.map((s) => s.uuid).join(', ') || 'brak';
     if (role === 'treadmill') {
-      fail(`${device.name} nie obsługuje standardu FTMS. Usługi: ${services}`,
-        { services, model: device.name }, 'Bieżnia bez FTMS');
+      fail(`${device.name} nie odpowiada w standardzie ${device.fitshow ? 'FitShow' : 'FTMS ani FitShow'}. Usługi: ${services}`,
+        { services, model: device.name }, 'Nieobsługiwana bieżnia');
     } else {
       fail(`${device.name} nie udostępnia tętna. Włącz w opasce udostępnianie tętna. Usługi: ${services}`,
         { services }, 'Opaska bez tętna');
@@ -178,6 +190,65 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
   if (stale()) return;
   setLink(role, 'on');
   if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
+}
+
+/** Set while the treadmill is used over FitShow. */
+let viaFitshow: { notify: string; write: (command: number[]) => Promise<void>; incline: number; last: string } | null = null;
+let pollTimer: ReturnType<typeof setInterval> | undefined;
+
+function fitshowChannels({ characteristics = [] }: PeripheralInfo) {
+  const channels = characteristics.filter((c) => c.service === fitshow.FITSHOW);
+  const notify = channels.find((c) => c.properties.Notify)?.characteristic;
+  const out = channels.find((c) => c.properties.WriteWithoutResponse || c.properties.Write);
+  return notify && out ? { notify, write: out.characteristic, confirmed: !out.properties.WriteWithoutResponse } : null;
+}
+
+/** False when the device does not answer in FitShow. */
+async function setUpFitshow(
+  { id, name }: SavedDevice, { notify, write: out, confirmed }: NonNullable<ReturnType<typeof fitshowChannels>>, stale: () => boolean,
+) {
+  const write = (command: number[]) =>
+    BleManager[confirmed ? 'write' : 'writeWithoutResponse'](id, fitshow.FITSHOW, out, fitshow.packet(command));
+  viaFitshow = { notify, write, incline: 0, last: '' };
+  // Only the answer to LIMITS brings a new object.
+  const range = { ...ftms.DEFAULT_RANGE };
+  set({ range });
+  await BleManager.startNotification(id, fitshow.FITSHOW, notify);
+  for (let tries = 0; tries < 8 && (!lastPacketAt || state.range === range); tries++) {
+    if (stale()) return false;
+    await write(tries % 2 ? fitshow.STATE : fitshow.LIMITS);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  if (stale() || !lastPacketAt) return false;
+  Sentry.logger.info('treadmill: set up', { model: name, protocol: 'FitShow', ...state.range });
+  // Twice as often as its clock moves. A lost question does not matter, the next one follows.
+  pollTimer = setInterval(() => write(fitshow.STATE).catch(() => {}), 500);
+  setLink('treadmill', 'on');
+  return true;
+}
+
+function onFitshow(value: number[]) {
+  const reply = fitshow.parse(value);
+  if (!reply || !viaFitshow) return;
+  if (value[1] === fitshow.LIMITS[0]) Sentry.logger.info('fitshow: limits', { bytes: value.join(' ') });
+  if (reply.range) set({ range: { ...reply.range, step: ftms.DEFAULT_RANGE.step } });
+  if (reply.response) onCommandResponse(reply.response);
+  if (!reply.data) return;
+  viaFitshow.incline = reply.incline ?? 0;
+  // Once a second like FTMS: the answers in between repeat the same reading.
+  const reading = JSON.stringify(reply.data);
+  if (reading === viaFitshow.last && Date.now() - lastPacketAt < 900) return;
+  viaFitshow.last = reading;
+  onTreadmillData(reply.data);
+}
+
+/** The broken connection comes back by itself, with the other protocol. */
+export function toggleFitshow() {
+  const { treadmill } = state.devices;
+  if (!treadmill) return;
+  setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, fitshow: !treadmill.fitshow } } });
+  set({ message: 'Zmieniam protokół, łączę ponownie.' });
+  BleManager.disconnect(treadmill.id).catch(() => {});
 }
 
 export function choose(role: Role, { id, name }: SavedDevice) {
@@ -201,6 +272,8 @@ function linkLost(role: Role) {
     set({ hr: null });
     return;
   }
+  viaFitshow = null;
+  clearInterval(pollTimer);
   clearTimeout(speedTimer);
   clearTimeout(phaseTimer);
   answered();
@@ -285,7 +358,8 @@ async function send(bytes: number[]) {
     }, 3000);
   }
   try {
-    await BleManager.write(id, ftms.FTMS, ftms.CONTROL_POINT, bytes);
+    if (viaFitshow) await viaFitshow.write(fitshow.fromFtms(bytes, viaFitshow.incline));
+    else await BleManager.write(id, ftms.FTMS, ftms.CONTROL_POINT, bytes);
   } catch (e) {
     if (bytes === ftms.REQUEST_CONTROL) return;
     if (bytes === lastSent) {
@@ -391,7 +465,8 @@ function halt(paused: boolean) {
     auto: false, wanted: null, message: null,
     paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
   });
-  if (paused && state.devices.treadmill?.noPause) {
+  // shortcut: newer FitShow treadmills have a pause (83 10), add it once there is one to test.
+  if (paused && (viaFitshow || state.devices.treadmill?.noPause)) {
     slowDown();
     return;
   }
@@ -680,10 +755,10 @@ let offsets: number[] = [];
 let shownAt = 0;
 let silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
-function onTreadmillData(bytes: number[]) {
+function onTreadmillData(received: ftms.TreadmillData) {
   const now = Date.now();
   const before = data;
-  data = { ...data, ...ftms.parseTreadmillData(bytes) };
+  data = { ...data, ...received };
   const speed = data.speed ?? 0;
   const wasMoving = state.speed > 0;
   const seconds = lastPacketAt ? Math.min(5, (now - lastPacketAt) / 1000) : 0;
@@ -879,7 +954,11 @@ BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic: uuid
   const characteristic = ftms.shortUuid(uuid);
   if (peripheral === state.devices.band?.id && characteristic === ftms.HEART_RATE_MEASUREMENT) onHeartRate(value);
   if (peripheral !== state.devices.treadmill?.id) return;
-  if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(value);
+  if (viaFitshow) {
+    if (characteristic === viaFitshow.notify) onFitshow(value);
+    return;
+  }
+  if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(ftms.parseTreadmillData(value));
   if (characteristic === ftms.CONTROL_POINT) onCommandResponse(value);
 });
 
