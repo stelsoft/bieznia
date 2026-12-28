@@ -4,6 +4,7 @@ import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native'
 import BleManager, { BleState, type Peripheral } from 'react-native-ble-manager';
 import { playSound } from './alert';
 import { keepAlive, showWorkout } from './background';
+import { canTryPause, isFitshow, onFitshow, openFitshow, tryPause, watch } from './fitshow';
 import * as ftms from './ftms';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import {
@@ -177,7 +178,10 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
   }
   if (stale()) return;
   setLink(role, 'on');
-  if (role === 'treadmill') send(ftms.REQUEST_CONTROL);
+  if (role === 'treadmill') {
+    send(ftms.REQUEST_CONTROL);
+    openFitshow(device.id, info);
+  }
 }
 
 export function choose(role: Role, { id, name }: SavedDevice) {
@@ -367,6 +371,7 @@ function want(speed: number) {
 }
 
 export const start = () => {
+  if (state.paused) watch();
   if (state.slowPause) {
     resume();
     return;
@@ -392,13 +397,32 @@ function halt(paused: boolean) {
     paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
   });
   if (paused && state.devices.treadmill?.noPause) {
-    slowDown();
+    if (canTryPause()) pauseByFitshow();
+    else slowDown();
     return;
   }
   // STOP must not stay locked while the belt is still moving.
   phaseTimer = setTimeout(() => set({ pending: null, starting: false }), 5000);
   haltRetry = 'none';
   send(paused ? ftms.PAUSE : ftms.STOP);
+}
+
+/** Temporary, see fitshow.ts. */
+function pauseByFitshow() {
+  const { speed } = state;
+  phaseTimer = setTimeout(() => set({ pending: null }), 5000);
+  const waiting = () => state.pending === 'pause' && !state.slowPause && state.speed > 0;
+  tryPause().catch(() => waiting() && slowDown());
+  setTimeout(() => {
+    if (!waiting()) return;
+    if (state.speed >= speed) {
+      slowDown();
+      return;
+    }
+    // On its way to the lowest speed, or to a stop, which makes it a usual pause.
+    lowest = state.speed;
+    set({ slowPause: true });
+  }, 2000);
 }
 
 /** Some treadmills refuse a pause, or confirm it and do nothing. Their belt goes on at its lowest speed, as in the FitShow app. */
@@ -866,7 +890,7 @@ BleManager.onDisconnectPeripheral(({ peripheral }) => {
 
 BleManager.onDidUpdateNotificationStateFor((e) => {
   // The library resolves startNotification() even when iOS refuses it.
-  if (!e.isNotifying && e.code) {
+  if (!e.isNotifying && e.code && !isFitshow(ftms.shortUuid(e.characteristic))) {
     fail('Urządzenie odmówiło przesyłania danych. Połącz je ponownie.', {
       characteristic: e.characteristic, domain: e.domain, code: e.code,
     });
@@ -879,6 +903,7 @@ BleManager.onDidUpdateValueForCharacteristic(({ peripheral, characteristic: uuid
   if (peripheral !== state.devices.treadmill?.id) return;
   if (characteristic === ftms.TREADMILL_DATA) onTreadmillData(value);
   if (characteristic === ftms.CONTROL_POINT) onCommandResponse(value);
+  if (isFitshow(characteristic)) onFitshow(value);
 });
 
 // iOS asks by itself when Bluetooth starts. Before Android 12 scanning needs the location permission.

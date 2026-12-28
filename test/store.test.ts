@@ -5,7 +5,7 @@ import type { Stage } from '../src/training.ts';
 
 // store.ts runs here against a fake treadmill, with the native modules replaced.
 type Handler = (event: unknown) => void;
-const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false };
+const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWrite: false, more: [] as object[] };
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
@@ -38,7 +38,7 @@ const STUBS: Record<string, string> = {
     export const BleState = { Unknown: 'unknown', On: 'on' };
     const methods = {
       read: async () => [],
-      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }] }),
+      retrieveServices: async () => ({ characteristics: [{ characteristic: '2acd' }, ...ble.more] }),
       write: async (id, service, characteristic, bytes) => {
         ble.writes.push(bytes.join(' '));
         if (ble.failWrite) throw new Error('write failed');
@@ -808,4 +808,75 @@ test('without a pause of its own the belt slows down to its minimum and the work
   answer(HALT, 3);
   assert.deepEqual(ble.writes, ['8 2', '2 80 0'], 'refused as unknown');
   assert.equal(message(), null);
+});
+
+test('the FitShow pause: the belt stops, slows down, or ignores it and is slowed down', async () => {
+  const state = store.useStore;
+  const [ASK, PAUSE, OLD] = ['2 80 3 83 3', '2 83 10 89 3', '2 83 6 85 3'];
+  const connect = async (flags: number | null) => {
+    ble.more = [
+      { service: 'fff0', characteristic: 'fff1', properties: { Notify: 'Notify' } },
+      { service: 'fff0', characteristic: 'fff2', properties: { Write: 'Write' } },
+    ];
+    ble.on.onDidUpdateState({ state: 'off' });
+    ble.on.onDidUpdateState({ state: 'on' });
+    await flush();
+    ble.more = [];
+    answer(CONTROL, OK);
+    assert.deepEqual(ble.writes.slice(-2), ['0', ASK]);
+    if (flags !== null) receive('fff1', [2, 80, 3, 0, 0, flags, 81, 3]);
+    belt(3);
+  };
+  // Learns that there is no pause in FTMS.
+  store.pause();
+  answer(HALT, 2);
+  answer(SPEED, OK);
+  const press = () => {
+    ble.writes.length = 0;
+    store.pause();
+  };
+
+  await connect(2);
+  press();
+  assert.deepEqual(ble.writes, [PAUSE]);
+  belt(2);
+  mock.timers.tick(2000);
+  assert.equal(state().slowPause, true);
+  belt(0);
+  assert.deepEqual([state().paused, state().slowPause, state().pending], [true, false, null]);
+  assert.ok(state().workout);
+  store.start();
+  assert.ok(ble.writes.includes('7'));
+  answer(7, OK);
+  belt(3);
+  assert.equal(state().paused, false);
+
+  press();
+  belt(2);
+  mock.timers.tick(2000);
+  belt(0.8);
+  assert.deepEqual([state().paused, state().slowPause, state().pending], [true, true, null]);
+  ble.writes.length = 0;
+  store.start();
+  mock.timers.tick(300);
+  assert.ok(ble.writes.includes('2 44 1'), 'back to 3 km/h');
+  answer(SPEED, OK);
+
+  await connect(0);
+  press();
+  belt(3);
+  mock.timers.tick(2000);
+  assert.deepEqual(ble.writes.filter((bytes) => !bytes.startsWith('2 81 ')), [OLD, '2 80 0']);
+  answer(SPEED, OK);
+  belt(0.8);
+  assert.deepEqual([state().slowPause, message()], [true, null]);
+
+  await connect(null);
+  press();
+  store.stop();
+  mock.timers.tick(2000);
+  assert.ok(!ble.writes.includes('2 80 0'), 'a stop is not replaced by slowing down');
+  answer(HALT, OK);
+  belt(0);
+  assert.equal(state().workout, null);
 });
