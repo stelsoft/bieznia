@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import type { OwnSound } from './alert';
 import type { Goal, KcalStep, Plan, Workout } from './training';
 
 export type SavedDevice = { id: string; name: string; /** How this treadmill counts calories. */ kcalSteps?: KcalStep[]; /** It has no pause of its own. */ noPause?: boolean; /** The chosen protocol, only for a treadmill that offers both. */ fitshow?: boolean };
@@ -20,6 +21,8 @@ export type Settings = {
   /** Last values of a goal for one workout. */
   goals: Record<Goal['kind'], number>;
   plans: Plan[];
+  /** Played at the goal instead of the built-in sound. */
+  goalSound?: OwnSound;
 };
 
 const settingsFile = new File(Paths.document, 'settings.json');

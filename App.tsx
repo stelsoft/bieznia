@@ -644,7 +644,11 @@ function Stat({ label, low, value, small, goal, reached, left, passed = 0, aimin
   const dark = lit && { color: colors.background };
   const name = `${label}: ${value}${goal ? `, cel ${goal}${reached ? ' osiągnięty' : ''}` : ''}`;
   const look = [styles.stat, aiming && styles.statAiming, lit && { backgroundColor: color }];
-  const plus = onPress && !left && !reached && !aiming && <View style={styles.plus}><Text style={styles.plusText}>+</Text></View>;
+  const target = onPress && !left && !reached && !aiming && (
+    <View style={[styles.target, { borderColor: color }]}>
+      <View style={[styles.targetRing, { borderColor: color }]}><View style={[styles.targetDot, { backgroundColor: color }]} /></View>
+    </View>
+  );
   if (left) {
     const togo = Math.max(0, left.value - passed);
     const text = leftText(left.kind, togo);
@@ -668,7 +672,7 @@ function Stat({ label, low, value, small, goal, reached, left, passed = 0, aimin
         <Text style={[styles.statValue, low && styles.statValueLow, { color }, dark]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
         {small && <Text style={[styles.label, styles.statSmall, dark]}>{small}</Text>}
       </View>
-      {plus}
+      {target}
     </>
   );
   return onPress ? <Tile style={[styles.statButton, look]} label={`${name}. Ustaw cel`} onPress={onPress}>{content}</Tile>
@@ -1084,6 +1088,47 @@ function StageEditor({ number, stage, onChange, onUp, onDown, onCopy, onRemove }
 }
 
 /** Updates also download by themselves at launch and start with the next one. This applies them at once. */
+function GoalSound() {
+  const { goalSound } = useStore();
+  const [status, setStatus] = useState<'busy' | 'failed' | null>(null);
+  const choose = async () => {
+    setStatus('busy');
+    try {
+      await store.chooseGoalSound();
+      setStatus(null);
+    } catch (e) {
+      Sentry.logger.warn('own sound', { cause: e instanceof Error ? e.message : String(e) });
+      setStatus('failed');
+    }
+  };
+  const name = goalSound?.name ?? 'domyślny';
+  return (
+    <>
+      <Text style={styles.section} accessibilityRole="header">Dźwięk celu</Text>
+      <Tile style={[styles.item, styles.toggle, styles.sound]} label={`Dźwięk celu: ${name}. Odsłuchaj`} onPress={store.testGoalSound}>
+        <Text style={[styles.itemText, styles.side]} numberOfLines={1} ellipsizeMode="middle">{name}</Text>
+        <Text style={[styles.itemText, { color: colors.muted }]}>odsłuchaj</Text>
+      </Tile>
+      <View style={styles.row}>
+        <Tile
+          style={[styles.actionLow, styles.side]} label="Wybierz plik z dźwiękiem" busy={status === 'busy'} disabled={status === 'busy'}
+          onPress={choose}
+        >
+          <Text style={styles.actionText}>Wybierz plik</Text>
+        </Tile>
+        {goalSound && (
+          <Tile style={[styles.actionLow, styles.side]} label="Domyślny dźwięk celu" disabled={status === 'busy'} onPress={store.resetGoalSound}>
+            <Text style={styles.actionText}>Domyślny</Text>
+          </Tile>
+        )}
+      </View>
+      {status === 'failed' && (
+        <Text style={styles.hint} accessibilityLiveRegion="polite">Nie udało się użyć tego pliku. Wybierz inny, np. MP3, M4A albo WAV.</Text>
+      )}
+    </>
+  );
+}
+
 function UpdateTile() {
   const { workout } = useStore();
   const { isUpdatePending } = Updates.useUpdates();
@@ -1215,6 +1260,7 @@ function Settings({ onClose }: { onClose: () => void }) {
             >
               <Text style={styles.actionText}>+ Trening</Text>
             </Tile>
+            <GoalSound />
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
             <Tile
               style={[styles.item, styles.toggle]} label="Ekran zawsze włączony" selected={s.keepAwake}
@@ -1451,15 +1497,16 @@ const styles = StyleSheet.create({
   stageCell: { flex: 1, color: colors.text, fontSize: 15, fontFamily: fonts.medium, textAlign: 'right' },
   stageName: { flex: 1.6, color: colors.muted, textAlign: 'left' },
   pick: { width: 84 },
-  // Still a measurement: dark and flat, the plus tells that it can be touched.
+  // Still a measurement: dark and flat, the target tells that it can be touched.
   statButton: { backgroundColor: colors.tile, borderWidth: 0 },
   // An outline, as a border would take the room of the digits.
   statAiming: { outlineWidth: 3, outlineColor: colors.text, outlineStyle: 'solid' },
-  plus: {
-    position: 'absolute', top: 8, right: 8, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: colors.button, borderWidth: 1.5, borderColor: colors.edge,
+  target: {
+    position: 'absolute', top: 8, right: 8, width: 28, height: 28, borderRadius: 14, borderWidth: 2.5,
+    alignItems: 'center', justifyContent: 'center',
   },
-  plusText: { color: colors.text, fontSize: 17, lineHeight: 19, fontWeight: '400' },
+  targetRing: { width: 15, height: 15, borderRadius: 7.5, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
+  targetDot: { width: 4, height: 4, borderRadius: 2 },
   statValueLeft: { fontSize: 58, lineHeight: 60 },
   goalBar: { alignSelf: 'stretch', height: 7, marginVertical: 3, marginHorizontal: 14, borderRadius: 4, backgroundColor: colors.button },
   goalBarDone: { height: 7, borderRadius: 4, backgroundColor: colors.start },
@@ -1497,5 +1544,6 @@ const styles = StyleSheet.create({
   results: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 14, rowGap: 2, marginTop: 4 },
   result: { color: colors.text, fontSize: 16, fontFamily: fonts.medium },
   busyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sound: { gap: 12 },
   itemText: { color: colors.text, fontSize: 18, fontFamily: fonts.bold },
 });

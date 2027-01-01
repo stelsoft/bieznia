@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import { useSyncExternalStore } from 'react';
 import { AppState, PermissionsAndroid, Platform, Vibration } from 'react-native';
 import BleManager, { BleState, type Peripheral, type PeripheralInfo } from 'react-native-ble-manager';
-import { playSound } from './alert';
+import { pickSound, playSound, removeSound } from './alert';
 import { keepAlive, showWorkout } from './background';
 import * as fitshow from './fitshow';
 import * as ftms from './ftms';
@@ -82,11 +82,11 @@ export function useStore() {
 function setSettings(patch: Partial<Settings>) {
   set(patch);
   const {
-    devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans,
+    devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans, goalSound,
   } = state;
   try {
     saveSettings({
-      devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans,
+      devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans, goalSound,
     });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
@@ -555,6 +555,23 @@ export const changeFavorite = (index: number, direction: 1 | -1) =>
     favorites: state.favorites.map((f, i) => (i === index ? moved(f, direction, 0.1) : f)),
   });
 
+export const testGoalSound = () => signal('goal');
+
+export function resetGoalSound() {
+  const { goalSound } = state;
+  setSettings({ goalSound: undefined });
+  if (goalSound) removeSound(goalSound);
+}
+
+/** Throws for a file that cannot be played. */
+export async function chooseGoalSound() {
+  const goalSound = await pickSound();
+  if (!goalSound) return;
+  resetGoalSound();
+  setSettings({ goalSound });
+  testGoalSound();
+}
+
 export const toggleKeepAwake = () => setSettings({ keepAwake: !state.keepAwake });
 
 const DIM_AFTER = [0, 5, 10, 15, 30, 60, 120, 300];
@@ -604,7 +621,7 @@ export const addGoal = (kind: Goal['kind'], amount: number) =>
 
 function signal(sound: 'goal' | 'stage') {
   Vibration.vibrate();
-  playSound(sound).catch((e) => Sentry.logger.warn('no sound', { sound, cause: cause(e) }));
+  playSound(sound, sound === 'goal' ? state.goalSound : undefined).catch((e) => Sentry.logger.warn('no sound', { sound, cause: cause(e) }));
 }
 
 /** Only tells about it, the workout goes on. */

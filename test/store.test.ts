@@ -9,11 +9,14 @@ const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWri
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
-const files = { settings: '' };
+const files = { settings: '', picked: null as { file: string; name: string } | null, removed: [] as string[] };
 Object.assign(globalThis, { ble, lockScreen, sounds, files });
 
 const STUBS: Record<string, string> = {
-  './alert': "export const playSound = async (name) => { sounds.push(name); };",
+  './alert': `
+    export const playSound = async (name, own) => { sounds.push(own ? own.name : name); };
+    export const pickSound = async () => files.picked;
+    export const removeSound = (own) => { files.removed.push(own.file); };`,
   expo: `export const requireOptionalNativeModule = () => ({
     show(readings) { lockScreen.push(readings); }, end() { lockScreen.push(null); } });`,
   react: 'export const useSyncExternalStore = (_, get) => get();',
@@ -1040,4 +1043,22 @@ test('a treadmill with both protocols starts with FTMS and can be switched', asy
   assert.equal(ble.writes.at(-1), '0');
   mock.timers.tick(1000);
   assert.equal(ble.writes.at(-1), '0');
+});
+
+test('an own sound is played at the goal, and a cancelled choice keeps it', async () => {
+  const saved = () => JSON.parse(files.settings).goalSound;
+  files.picked = { file: 'goal-1.mp3', name: 'Gong.mp3' };
+  await store.chooseGoalSound();
+  files.picked = null;
+  await store.chooseGoalSound();
+  assert.equal(saved().file, 'goal-1.mp3');
+  files.picked = { file: 'goal-2.mp3', name: 'Hymn.mp3' };
+  await store.chooseGoalSound();
+  assert.deepEqual(files.removed, ['goal-1.mp3'], 'the replaced copy goes away');
+  sounds.length = 0;
+  store.testGoalSound();
+  store.resetGoalSound();
+  store.testGoalSound();
+  assert.deepEqual(sounds, ['Hymn.mp3', 'goal']);
+  assert.equal(saved(), undefined);
 });
