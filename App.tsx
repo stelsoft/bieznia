@@ -21,7 +21,7 @@ import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
 import {
   FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, movedGoal, progress, stageResults, WARNING,
-  type Goal, type HourGoal, type Plan, type Stage, type Workout,
+  GOAL_STEPS, type Goal, type HourGoal, type Plan, type Stage, type Workout,
 } from './src/training';
 
 const BLUETOOTH: Partial<Record<BleState, string>> = {
@@ -102,6 +102,8 @@ function Main() {
   // A goal can be set on a moving belt too. A training with stages has its own.
   const canAim = !now && !!s.workout && (moving || s.paused);
   const [aiming, setAiming] = useState<Goal['kind'] | null>(null);
+  // Kept here, because a rotation mounts the popup again.
+  const [aimBy, setAimBy] = useState<AimBy>('more');
   useEffect(() => {
     if (!canAim) setAiming(null);
   }, [canAim]);
@@ -189,7 +191,11 @@ function Main() {
   );
   const smallStats = low && !!message;
   const goalOf = (kind: Goal['kind']) => {
-    const aim = canAim ? { onPress: () => setAiming(kind) } : undefined;
+    const onPress = () => {
+      setAimBy('more');
+      setAiming(kind);
+    };
+    const aim = canAim ? { onPress } : undefined;
     if (s.goal?.kind !== kind) return aim;
     const { value, amount } = s.goal;
     return {
@@ -319,7 +325,7 @@ function Main() {
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
               {!now && <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>}
             </View>
-            {aiming && <GoalPopup kind={aiming} style={styles.popupWide} onClose={() => setAiming(null)} />}
+            {aiming && <GoalPopup kind={aiming} by={aimBy} setBy={setAimBy} style={styles.popupWide} onClose={() => setAiming(null)} />}
           </View>
         </View>
       ) : (
@@ -347,7 +353,7 @@ function Main() {
             <Status role="band" label="Opaska" />
             {limits}
           </View>
-          {aiming && <GoalPopup kind={aiming} style={low ? styles.popupLow : styles.popup} onClose={() => setAiming(null)} />}
+          {aiming && <GoalPopup kind={aiming} by={aimBy} setBy={setAimBy} style={low ? styles.popupLow : styles.popup} onClose={() => setAiming(null)} />}
           {/* At the bottom, where the thumb of either hand gets to. */}
           <View style={[styles.row, low ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
           {!now && <DevicesMenu open={devicesOpen} low={low} onPress={setSheet} />}
@@ -669,23 +675,49 @@ function Stat({ label, low, value, small, goal, reached, left, passed = 0, color
     : <View style={[styles.tile, look]} accessible accessibilityLabel={name}>{content}</View>;
 }
 
-const QUICK_GOALS = { duration: [300, 600, 900, 1800], distance: [500, 1000, 2000, 5000], kcal: [25, 50, 100, 200] };
-const QUESTIONS = { duration: 'Jeszcze ile czasu?', distance: 'Jeszcze ile kilometrów?', kcal: 'Jeszcze ile kalorii?' };
+const MORE = { duration: [300, 600, 900, 1800], distance: [500, 1000, 2000, 5000], kcal: [25, 50, 100, 200] };
+const TOTALS = {
+  duration: [10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360].map((minutes) => minutes * 60),
+  distance: [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 42].map((km) => km * 1000),
+  kcal: [50, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1500, 2000, 3000],
+};
+const TITLES = { duration: 'Cel: czas', distance: 'Cel: dystans', kcal: 'Cel: kalorie' };
+const QUARTER = 900_000;
+/** Counted from now, for the whole workout or to an hour of the day. */
+type AimBy = 'more' | 'total' | 'hour';
 
-/** A goal counted from now. Unlike a sheet it leaves the pause and STOP free: they are drawn over its shade. */
-function GoalPopup({ kind, style, onClose }: {
+/** A goal for a moving belt. Unlike a sheet it leaves the pause and STOP free: they are drawn over its shade. */
+function GoalPopup({ kind, by, setBy, style, onClose }: {
   kind: Goal['kind'];
+  by: AimBy;
+  setBy: (by: AimBy) => void;
   /** Where there is room next to those buttons. */
   style: React.ComponentProps<typeof View>['style'];
   onClose: () => void;
 }) {
-  const { goal, goals } = useStore();
+  const { goal, goals, workout } = useStore();
   const minute = useMinute();
-  const own = { kind, value: goals[kind] };
-  const choose = (amount: number) => {
-    store.addGoal(kind, amount);
+  const passed = workout?.[kind] ?? 0;
+  // Not the one that comes within 2 minutes.
+  const quarter = (Math.floor((minute + 120_000) / QUARTER) + 1) * QUARTER;
+  const [end, setEnd] = useState(quarter);
+  // A total that is already behind would be reached at once.
+  const above = (value: number): Goal => (value > passed ? { kind, value } : movedGoal({ kind, value: passed - (passed % GOAL_STEPS[kind]) }, 1));
+  const own: Goal | HourGoal = by === 'hour' ? { kind: 'hour', value: Math.max(end, minute + 60_000) }
+    : by === 'total' ? above(goals[kind]) : { kind, value: goals[kind] };
+  const quick: (Goal | HourGoal)[] = by === 'hour' ? [0, 1, 2, 3].map((i) => ({ kind: 'hour', value: quarter + i * QUARTER }))
+    : (by === 'total' ? TOTALS[kind].filter((value) => value > passed).slice(0, 4) : MORE[kind]).map((value) => ({ kind, value }));
+  const move = (direction: 1 | -1) => {
+    if (own.kind === 'hour') setEnd(own.value + direction * 60_000);
+    else store.changeGoal(by === 'total' ? above(movedGoal(own, direction).value) : movedGoal(own, direction));
+  };
+  const choose = (next: Goal | HourGoal) => {
+    if (by === 'more') store.addGoal(kind, next.value);
+    else store.setGoal(next);
     onClose();
   };
+  const number = (next: Goal | HourGoal) => (next.kind === 'hour' ? hour(next.value) : GOALS[next.kind].text(next.value));
+  const name = (next: Goal | HourGoal) => `Ustaw cel: ${{ more: 'jeszcze ', total: 'łącznie ', hour: '' }[by]}${goalText(next)}`;
   return (
     <>
       <Pressable
@@ -698,7 +730,7 @@ function GoalPopup({ kind, style, onClose }: {
       <View style={[styles.popupPlace, style]} pointerEvents="box-none" accessibilityViewIsModal>
         <View style={styles.goalPanel}>
           <View style={styles.header}>
-            <Text style={[styles.itemText, styles.side]} numberOfLines={1} adjustsFontSizeToFit>{QUESTIONS[kind]}</Text>
+            <Text style={[styles.itemText, styles.side]} numberOfLines={1} adjustsFontSizeToFit>{TITLES[kind]}</Text>
             {goal && (
               <Tile
                 style={[styles.tool, styles.remove]} label="Usuń cel"
@@ -712,25 +744,35 @@ function GoalPopup({ kind, style, onClose }: {
             )}
             <Tile style={styles.tool} label="Zamknij" onPress={onClose}><Text style={styles.toolText}>✕</Text></Tile>
           </View>
+          <View style={styles.row}>
+            {([['more', 'Jeszcze'], ['total', 'Łącznie'], ...(kind === 'duration' ? [['hour', 'Do godziny'] as const] : [])] as const).map(([id, text]) => (
+              <Tile key={id} style={[styles.chip, styles.option, by === id && styles.optionOn]} selected={by === id} label={text} onPress={() => setBy(id)}>
+                <Text style={[styles.label, by === id && { color: colors.background }]} numberOfLines={1} adjustsFontSizeToFit>{text}</Text>
+              </Tile>
+            ))}
+          </View>
           <View style={[styles.row, styles.quickGoals]}>
-            {QUICK_GOALS[kind].map((amount) => (
-              <Tile key={amount} style={styles.chip} label={`Ustaw cel: jeszcze ${goalText({ kind, value: amount })}`} onPress={() => choose(amount)}>
-                <Text style={[styles.quickGoalText, { color: GOAL_COLORS[kind] }]} numberOfLines={1} adjustsFontSizeToFit>{GOALS[kind].text(amount)}</Text>
-                <Text style={styles.chipNote}>{GOALS[kind].unit}</Text>
+            {quick.map((next) => (
+              <Tile key={next.value} style={styles.chip} label={name(next)} onPress={() => choose(next)}>
+                <Text
+                  style={[styles.quickGoalText, by === 'hour' && styles.quickHourText, { color: GOAL_COLORS[kind] }]} numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {number(next)}
+                </Text>
+                {next.kind !== 'hour' && <Text style={styles.chipNote}>{GOALS[next.kind].unit}</Text>}
               </Tile>
             ))}
           </View>
           <View style={styles.row}>
             <Setting
-              label="Inny" unit={kind === 'duration' ? `do ${hour(minute + own.value * 1000)}` : GOALS[kind].unit}
-              value={kind === 'duration' ? goalText(own) : GOALS[kind].text(own.value)} color={GOAL_COLORS[kind]}
-              onChange={(direction) => store.changeGoal(movedGoal(own, direction))}
+              label="Inny" unit={kind !== 'duration' ? GOALS[kind].unit : by === 'more' ? `do ${hour(minute + own.value * 1000)}` : by === 'total' ? 'min' : 'godzina'}
+              value={kind === 'duration' && by === 'more' ? goalText(own) : number(own)} color={GOAL_COLORS[kind]} onChange={move}
             />
-            <Tile style={styles.pick} label={`Ustaw cel: jeszcze ${goalText(own)}, własny`} onPress={() => choose(own.value)}>
+            <Tile style={styles.pick} label={`${name(own)}, własny`} onPress={() => choose(own)}>
               <Text style={styles.chipText}>Ustaw</Text>
             </Tile>
           </View>
-          <Text style={[styles.label, styles.goalHint]}>Liczone od teraz, pas jedzie dalej</Text>
         </View>
       </View>
     </>
@@ -1520,7 +1562,7 @@ const styles = StyleSheet.create({
   goalPanel: { gap: 10, padding: 12, borderRadius: 18, borderWidth: 1.5, borderColor: colors.edge, backgroundColor: '#1a2236' },
   quickGoals: { height: 72 },
   quickGoalText: { fontSize: 30, lineHeight: 34, fontFamily: fonts.bold },
-  goalHint: { textAlign: 'center' },
+  quickHourText: { fontSize: 22 },
   remove: { borderColor: colors.stop },
   removeText: { color: colors.stop },
   share: { height: 44, paddingHorizontal: 14 },

@@ -80,7 +80,7 @@ export type Goal = {
 export type HourGoal = { kind: 'hour'; value: number };
 
 export const GOAL_KINDS = ['duration', 'distance', 'kcal'] as const;
-const GOAL_STEPS = { duration: 60, distance: 100, kcal: 10 };
+export const GOAL_STEPS = { duration: 60, distance: 100, kcal: 10 };
 export const FIRST_GOALS = { duration: 900, distance: 1000, kcal: 100 };
 
 export const movedGoal = ({ kind, value }: Goal, direction: 1 | -1): Goal => {
