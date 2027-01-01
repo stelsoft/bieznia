@@ -30,6 +30,8 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
 AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tętna, po pauzie lub zatrzymaniu taśmy i po utracie połączenia z bieżnią. Taśma zachowuje wtedy ostatnią prędkość. Aplikacja nie zastępuje klucza bezpieczeństwa.
 
+Domyos (RUN100E, RUN500, T900D, W900 i inne z [listy Decathlonu](https://github.com/Decathlon/domyos-developers)): FTMS trzeba raz włączyć w aplikacji Domyos E Connected. Nie sprawdzono na prawdziwej bieżni.
+
 Opaska lub zegarek musi udostępniać tętno przez standardową usługę Bluetooth Heart Rate (`180D`). Garmin Forerunner: przytrzymaj LIGHT, wybierz nadawanie tętna (Broadcast Heart Rate) i naciśnij START. Starsze modele, np. 245, nadają przez Bluetooth tylko w aktywności Virtual Run.
 
 Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.

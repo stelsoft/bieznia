@@ -887,7 +887,10 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
           <>
             <Text style={styles.hint}>
               {role === 'treadmill'
-                ? 'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.'
+                ? [
+                  'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.',
+                  'Domyos: najpierw włącz FTMS w aplikacji Domyos E Connected (ikona Bluetooth, ustawienia sprzętu, „Aktywuj”), zamknij ją i wyłącz bieżnię na chwilę. Wystarczy raz.',
+                ].join('\n\n')
                 : [
                   'Garmin: przytrzymaj LIGHT i wybierz ikonę nadawania tętna (Broadcast Heart Rate), potem naciśnij START. Zostaw ten ekran włączony na cały trening.',
                   'Xiaomi: w opasce włącz Ustawienia > udostępnianie tętna (Share HR).',

@@ -172,7 +172,7 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
     forget(role);
     const services = info.services?.map((s) => s.uuid).join(', ') || 'brak';
     if (role === 'treadmill') {
-      fail(`${device.name} nie odpowiada w standardzie ${device.fitshow ? 'FitShow' : 'FTMS ani FitShow'}. Usługi: ${services}`,
+      fail(`${device.name} nie odpowiada w standardzie ${device.fitshow ? 'FitShow' : 'FTMS ani FitShow'}.${/domyos/i.test(device.name) ? ' Włącz FTMS w aplikacji Domyos E Connected.' : ''} Usługi: ${services}`,
         { services, model: device.name }, 'Nieobsługiwana bieżnia');
     } else {
       fail(`${device.name} nie udostępnia tętna. Włącz w opasce lub zegarku udostępnianie tętna. Usługi: ${services}`,
