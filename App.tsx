@@ -1400,7 +1400,7 @@ const styles = StyleSheet.create({
   status: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   statusDot: { width: 9, height: 9, borderRadius: 4.5 },
   hour: { width: 96 },
-  hourText: { color: colors.muted, fontSize: 30, lineHeight: 34, fontFamily: fonts.bold },
+  hourText: { color: '#d3dbe8', fontSize: 33, lineHeight: 37, fontFamily: fonts.bold },
   chipText: { color: colors.text, fontSize: 17, fontFamily: fonts.bold },
   label: { color: colors.muted, fontSize: 15, fontFamily: fonts.medium },
   message: { backgroundColor: colors.auto, borderColor: colors.auto, padding: 12 },
