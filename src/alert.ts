@@ -11,9 +11,12 @@ export type OwnSound = { file: string; name: string };
 const players: Partial<Record<keyof typeof SOUNDS, { file?: string; player: AudioPlayer; end?: ReturnType<typeof setTimeout> }>> = {};
 const saved = (own: OwnSound) => new File(Paths.document, own.file);
 
-/** Heard in silent mode and in the background too. Music from other apps only goes quieter for that moment. */
+/** In silent mode and in the background too. Music from other apps only goes quieter for that moment. */
+export const audible = () =>
+  setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers', shouldPlayInBackground: true });
+
 export async function playSound(name: keyof typeof SOUNDS, own?: OwnSound) {
-  await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers', shouldPlayInBackground: true });
+  await audible();
   const file = own && saved(own).exists ? own.file : undefined;
   let current = players[name];
   clearTimeout(current?.end);

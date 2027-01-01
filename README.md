@@ -22,6 +22,7 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 - AUTO: co 15 s dobiera prędkość tak, aby utrzymać tętno docelowe z opaski. Nie przekracza ustawionego limitu.
 - Cel: czas, godzina zakończenia, dystans albo kalorie na jeden trening. Zmiana czasu przesuwa godzinę i odwrotnie, a celem zostaje to, co zmieniono jako ostatnie. Wybierasz go przyciskiem CEL przed startem: dowolną wartość albo trening zapisany w ustawieniach. W trakcie treningu bez etapów dotknij kafla czasu, kilometrów albo kalorii. Cel liczy się od teraz („Jeszcze 1 km”, kafel go odlicza), dla całego treningu („Łącznie 2 km”) albo do godziny („Do 19:15”), a pas jedzie dalej. Po osiągnięciu celu kafel miga i słychać sygnał, także w trybie cichym i w tle, a trening trwa dalej. W ustawieniach możesz wybrać własny plik dźwiękowy, gra najwyżej 10 sekund.
 - Trening z etapami: każdy etap trwa określony czas, dystans albo liczbę kalorii i ma stałą prędkość lub docelowe tętno z własnym limitem prędkości. Całą listę można powtórzyć. Etapy ruszają po START w aplikacji. 5 sekund przed zmianą słychać sygnał, potem prędkość zmienia się sama. Prędkość zmieniona ręcznie zostaje do końca etapu, także po pauzie. Bez odczytu tętna prędkość się nie zmienia, dopóki odczyt nie wróci. Po ostatnim etapie taśma jedzie dalej do STOP. Wyniki etapów są w historii.
+- Trening z muzyki (iPhone): wybierasz pliki audio, aplikacja liczy ich tempo także w środku utworu, sama je gra i tak ustawia prędkość, żeby kroki wypadały w rytm. Kolejność utworów jest Twoja, prędkość nie przekracza limitu AUTO. Pauza zatrzymuje też muzykę, DALEJ przechodzi do następnego utworu. Pliki zabezpieczone, np. z Apple Music, nie działają.
 - Po zakończeniu treningu okno z wynikami, które można udostępnić jako tekst, także później z historii.
 - Ustawienia: cel tętna, limit AUTO, krok − i + (domyślnie 0,3 km/h), ulubione prędkości, własne treningi, ekran zawsze włączony z obniżeniem jasności telefonu po wybranym czasie i historia treningów. Na przyciemnionym ekranie START, STOP, pauza i prędkość działają od pierwszego dotknięcia.
 - Trening na ekranie blokady: Live Activity w iPhonie (iOS 16.4 lub nowszy, także Dynamic Island), powiadomienie w Androidzie. W iPhonie pojawia się, gdy aplikacja jest otwarta przy starcie taśmy.
@@ -85,5 +86,7 @@ Build Release wysyła też mapy źródeł i wymaga zmiennej `SENTRY_AUTH_TOKEN`:
 - `src/background.android.ts`: usługa Androida na czas treningu i jej powiadomienie
 - `src/background.ts`, `modules/live-workout`, `targets/workout`: trening na ekranie blokady iPhone'a
 - `src/alert.ts`, `assets/*.wav`: sygnały celu i zmiany etapu
+- `src/tempo.ts`, `modules/song-reader`: tempo utworów i układanie z nich etapów
+- `src/music.ts`: wybieranie i odtwarzanie utworów
 - `src/storage.ts`: ustawienia i treningi na dysku
 - `App.tsx`: interfejs

@@ -98,6 +98,8 @@ export type Stage = {
   speed: number;
   targetHr: number;
   limit: number;
+  /** What plays during it, and from which second. */
+  song?: { file: string; name: string; from: number };
 };
 
 /** A saved training: the stages one after another, all of them `rounds` times. */

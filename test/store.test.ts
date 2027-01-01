@@ -9,7 +9,7 @@ const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWri
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
-const files = { settings: '', picked: null as { file: string; name: string } | null, removed: [] as string[] };
+const files = { settings: '', picked: null as { file: string; name: string } | null, removed: [] as string[], music: '', songs: [] as object[] };
 Object.assign(globalThis, { ble, lockScreen, sounds, files });
 
 const STUBS: Record<string, string> = {
@@ -17,6 +17,12 @@ const STUBS: Record<string, string> = {
     export const playSound = async (name, own) => { sounds.push(own ? own.name : name); };
     export const pickSound = async () => files.picked;
     export const removeSound = (own) => { files.removed.push(own.file); };`,
+  './music': `
+    export const play = async (file, seconds) => { files.music = file + ' ' + seconds; };
+    export const pause = () => { files.music = 'pause'; };
+    export const stop = () => { files.music = 'stop'; };
+    export const removeSong = ({ file }) => { files.removed.push(file); };
+    export const pickSongs = async () => ({ songs: files.songs, failed: [] });`,
   expo: `export const requireOptionalNativeModule = () => ({
     show(readings) { lockScreen.push(readings); }, end() { lockScreen.push(null); } });`,
   react: 'export const useSyncExternalStore = (_, get) => get();',
@@ -1061,4 +1067,45 @@ test('an own sound is played at the goal, and a cancelled choice keeps it', asyn
   store.testGoalSound();
   assert.deepEqual(sounds, ['Hymn.mp3', 'goal']);
   assert.equal(saved(), undefined);
+});
+
+test('training with music: songs follow the stages, wait out a pause and end with it', async () => {
+  const at = (elapsed: number, kmh = 3) =>
+    receive('2acd', [0, 4, (kmh * 100) & 0xff, (kmh * 100) >> 8, elapsed & 0xff, elapsed >> 8]);
+  const song = (file: string, ...bpms: number[]) =>
+    ({ file, name: file, seconds: bpms.length * 60, sections: bpms.map((bpm, i) => ({ from: i * 60, seconds: 60, bpm })) });
+  files.songs = [song('a.mp3', 100, 120), song('b.mp3', 110), song('c.mp3', 120)];
+  await store.addSongs(() => {});
+  store.stop();
+  answer(HALT, OK);
+  at(0, 0);
+  store.setGoal(null, store.planFromMusic());
+  store.start();
+  answer(7, OK);
+  sounds.length = 0;
+  at(1);
+  assert.match(files.music, /^a\.mp3 [01]$/);
+  at(57);
+  assert.deepEqual(sounds, [], 'no signal over the music');
+  at(61);
+  at(62);
+  assert.equal(store.useStore().workout!.marks.length, 2);
+  assert.match(files.music, /^a\.mp3 6[01]$/);
+  store.pause();
+  assert.equal(files.music, 'pause');
+  answer(HALT, OK);
+  at(62, 0);
+  store.start();
+  answer(7, OK);
+  at(64);
+  assert.match(files.music, /^a\.mp3 6\d$/);
+  store.skipStage();
+  at(65);
+  assert.match(files.music, /^b\.mp3 [01]$/);
+  store.setSongs(store.useStore().songs.slice(1));
+  assert.equal(files.removed.at(-1), 'a.mp3');
+  store.stop();
+  answer(HALT, OK);
+  at(65, 0);
+  assert.equal(files.music, 'stop');
 });

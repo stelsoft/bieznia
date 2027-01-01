@@ -6,7 +6,9 @@ import { pickSound, playSound, removeSound } from './alert';
 import { keepAlive, showWorkout } from './background';
 import * as fitshow from './fitshow';
 import * as ftms from './ftms';
+import * as music from './music';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
+import { musicPlan, type Song } from './tempo';
 import {
   addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedLength, newWorkout, nextAutoSpeed,
   nextMark, progress, restInStage, WARNING, type Goal, type HourGoal, type HrSample, type Plan, type Stage, type Workout,
@@ -51,7 +53,7 @@ type State = Settings & {
 
 let state: State = {
   devices: {}, targetHr: 120, limit: 6, favorites: [3, 4, 5, 6], speedStep: 0.3, startSpeed: 0,
-  keepAwake: true, dimAfter: 0, dimLevel: 70, goals: FIRST_GOALS, plans: [],
+  keepAwake: true, dimAfter: 0, dimLevel: 70, goals: FIRST_GOALS, plans: [], songs: [], at120: 5.5,
   ...loadSettings(),
   bluetooth: BleState.Unknown,
   links: { treadmill: 'off', band: 'off' },
@@ -82,11 +84,11 @@ export function useStore() {
 function setSettings(patch: Partial<Settings>) {
   set(patch);
   const {
-    devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans, goalSound,
+    devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans, goalSound, songs, at120,
   } = state;
   try {
     saveSettings({
-      devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans, goalSound,
+      devices, targetHr, limit, favorites, speedStep, startSpeed, keepAwake, dimAfter, dimLevel, goals, plans, goalSound, songs, at120,
     });
   } catch (e) {
     fail('Nie udało się zapisać ustawień.', { cause: cause(e) });
@@ -288,6 +290,7 @@ function linkLost(role: Role) {
   set({ speed: 0, wanted: null, pending: null, starting: false, clockStart: null, slowPause: false });
   // iOS may put the app to sleep now, and the clock on the lock screen would go on without the treadmill.
   if (state.workout) showWorkout(state.workout, null, 0, state.hr);
+  followMusic();
 }
 
 export function scan() {
@@ -447,6 +450,8 @@ export const start = () => {
     resume();
     return;
   }
+  // The songs and the speeds could have been changed since it was chosen.
+  if (state.plan?.stages[0]?.song) set({ plan: planFromMusic() });
   // A workout started on the console has no stages, the plan needs its own.
   if (state.plan && state.workout && !state.workout.plan && !state.paused) finishWorkout();
   clearTimeout(phaseTimer);
@@ -467,6 +472,7 @@ function halt(paused: boolean) {
     auto: false, wanted: null, message: null,
     paused: paused || state.paused, pending: paused ? 'pause' : 'stop',
   });
+  followMusic();
   // shortcut: newer FitShow treadmills have a pause (83 10), add it once there is one to test.
   if (paused && (viaFitshow || state.devices.treadmill?.noPause)) {
     slowDown();
@@ -608,6 +614,25 @@ export const movedStage = (
   limit: { limit: movedLimit(limit, direction) },
 }[key]);
 
+export const planFromMusic = () =>
+  (state.songs.length ? musicPlan(state.songs, state.at120, state.limit, state.range) : null);
+
+export const changeAt120 = (direction: 1 | -1) => setSettings({ at120: moved(state.at120, direction, 0.1) });
+
+export const setSongs = (songs: Song[]) => {
+  const gone = state.songs.filter((song) => !songs.includes(song));
+  setSettings({ songs });
+  gone.forEach(music.removeSong);
+};
+
+/** The names of files that cannot be read. */
+export async function addSongs(onProgress: (song: number, all: number) => void) {
+  const { songs, failed } = await music.pickSongs(onProgress);
+  setSongs([...state.songs, ...songs]);
+  Sentry.logger.info('music: songs', { added: songs.length, failed: failed.length, sections: songs.map((song) => song.sections.length).join(' ') });
+  return failed;
+}
+
 /** One or the other, or none. */
 export function setGoal(goal: Goal | HourGoal | null, plan: Plan | null = null) {
   // A belt stopped on the console leaves the workout open for a minute. A goal chosen then is for the next one.
@@ -686,14 +711,29 @@ function followPlan(slowing: boolean) {
     nextStage();
   } else if (now.next && now.seconds <= WARNING && warned !== now.index) {
     warned = now.index;
-    signal('stage');
+    // Music tells about it by itself.
+    if (!now.stage.song) signal('stage');
   }
 }
 
 /** Never past the last stage, also after a quick double tap. */
 export const skipStage = () => {
-  if (canChangeStage() && stageNow()?.next) nextStage();
+  const now = stageNow();
+  if (!canChangeStage() || !now?.next) return;
+  const file = now.stage.song?.file;
+  nextStage();
+  // To the next song, not only to the next part of this one.
+  while (file && stageNow()!.next && stageNow()!.stage.song?.file === file) nextStage();
 };
+
+/** The music goes together with the stages, so it also waits out a pause. */
+function followMusic() {
+  const now = stageNow();
+  const song = now?.stage.song;
+  if (!song || now.done) music.stop();
+  else if (state.speed === 0 || state.paused || ending) music.pause();
+  else music.play(song.file, song.from + now.stage.goal.value - now.left).catch((e) => Sentry.logger.warn('no music', { cause: cause(e) }));
+}
 
 function nextStage() {
   const workout = state.workout!;
@@ -859,6 +899,7 @@ function onTreadmillData(received: ftms.TreadmillData) {
     else if (fresh && state.plan) set({ message: 'Etapy ruszają tylko po START w aplikacji.' });
     checkGoal(next);
     followPlan(speed < (before.speed ?? 0) && state.wanted === null);
+    followMusic();
     if (now - shownAt >= 2000) {
       shownAt = now;
       showWorkout(state.workout!, state.clockStart, speed, state.hr);
@@ -921,6 +962,7 @@ function finishWorkout() {
   held = null;
   warned = -1;
   set({ workout: null, finished: state.workout, clockStart: null, paused: false, slowPause: false });
+  followMusic();
   keepAlive(false);
 }
 

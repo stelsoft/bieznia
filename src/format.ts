@@ -1,3 +1,4 @@
+import type { Song } from './tempo';
 import { progress, stageResults, WARNING, type Goal, type HourGoal, type Plan, type Stage, type Workout } from './training';
 
 export const decimal = (value: number, digits = 1) => value.toFixed(digits).replace('.', ',');
@@ -54,17 +55,30 @@ export function leftText(kind: Goal['kind'], left: number) {
   return clock(Math.ceil(left));
 }
 
+const cut = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1).trim()}…` : text);
+
 /** The current stage in words, or null for a workout without a plan. `doing` replaces its target. */
 export function stageText(workout: Workout, speed: number, doing?: string) {
   const p = progress(workout, speed);
   if (!p) return null;
   if (p.done) return { title: 'Trening ukończony', note: 'Taśma jedzie dalej do STOP' };
   const left = leftText(p.stage.goal.kind, p.left);
+  const song = p.stage.song?.name;
   return {
-    title: `Etap ${p.index + 1}/${p.total} · ${doing ?? targetText(p.stage)}`,
+    title: `${song ? cut(song, 22) : `Etap ${p.index + 1}/${p.total}`} · ${doing ?? targetText(p.stage)}`,
     note: p.next && p.seconds <= WARNING ? `Za ${Math.max(1, Math.ceil(p.seconds))} s: ${targetText(p.next)}`
       : `zostało ${left}${p.next ? ` · potem ${targetText(p.next)}` : ''}`,
   };
+}
+
+/** Its length, tempo and the speeds of its stages in the plan. */
+export function songText({ file, seconds, sections }: Song, plan: Plan | null) {
+  const range = (values: number[], text: (value: number) => string) => {
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    return low === high ? text(low) : `${text(low)}–${text(high)}`;
+  };
+  const speeds = plan?.stages.filter(({ song }) => song?.file === file).map(({ speed }) => speed) ?? [];
+  return `${clock(seconds)} · ${range(sections.map(({ bpm }) => bpm), String)}/min · ${range(speeds, decimal)} km/h`;
 }
 
 /** km/h */

@@ -12,9 +12,10 @@ import {
 } from 'react-native';
 import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { canReadSongs } from './src/music';
 import { loadWorkouts } from './src/storage';
 import {
-  agoText, averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, leftText, planName, planText, resultsText, short, stageText, targetText,
+  agoText, averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, leftText, planName, planText, resultsText, short, songText, stageText, targetText,
 } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
@@ -935,6 +936,7 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
 /** A saved training or a value for this one workout. */
 function GoalSheet({ onClose }: { onClose: () => void }) {
   const { goal, goals, plan, plans } = useStore();
+  const music = store.planFromMusic();
   const minute = useMinute();
   // The length and the hour are one goal. Set only when the hour was changed last: then it stays, and the length gets shorter.
   const [end, setEnd] = useState<number | null>(null);
@@ -986,7 +988,10 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
         })}
         <Text style={styles.section} accessibilityRole="header">Moje treningi</Text>
         {plans.map((item, i) => <PlanTile key={i} plan={item} onPress={() => choose(null, item)} />)}
-        {!plans.length && <Text style={styles.hint}>Treningi z etapami dodasz w ustawieniach.</Text>}
+        {music && <PlanTile plan={music} onPress={() => choose(null, music)} />}
+        {!plans.length && !music && (
+          <Text style={styles.hint}>Treningi z etapami{canReadSongs && ' i z muzyki'} dodasz w ustawieniach.</Text>
+        )}
       </ScrollView>
     </Sheet>
   );
@@ -1054,6 +1059,63 @@ function PlanEditor({ index, onClose }: { index: number; onClose: () => void }) 
             {removing ? 'Dotknij jeszcze raz, aby usunąć' : 'Usuń trening'}
           </Text>
         </Tile>
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+function MusicEditor({ onClose }: { onClose: () => void }) {
+  const { songs, at120, limit, workout } = useStore();
+  const plan = store.planFromMusic();
+  const [status, setStatus] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string[]>([]);
+  // The songs of a workout are being played, and counting the tempo would hold up the treadmill.
+  const locked = status !== null || workout !== null;
+  const add = async () => {
+    setStatus('Otwieram pliki…');
+    setFailed([]);
+    try {
+      setFailed(await store.addSongs((song, all) => setStatus(`Liczę tempo: ${song} z ${all}…`)));
+    } catch (e) {
+      Sentry.captureException(e);
+    }
+    setStatus(null);
+  };
+  const tool = (text: string, label: string, onPress?: () => void) => (
+    <Tile style={styles.tool} label={label} disabled={locked || !onPress} onPress={onPress ?? (() => {})}>
+      <Text style={styles.toolText}>{text}</Text>
+    </Tile>
+  );
+  return (
+    <Sheet title="Trening z muzyki" onClose={onClose}>
+      <ScrollView contentContainerStyle={styles.settings}>
+        <Text style={styles.hint}>
+          Prędkość podąża za tempem utworu, tak żeby kroki wypadały w rytm. Najwyżej do limitu AUTO: {decimal(limit)} km/h.
+        </Text>
+        <View style={styles.row}>
+          <Setting label="Przy 120 krokach na minutę" unit="km/h" value={decimal(at120)} color={colors.speed} onChange={store.changeAt120} />
+        </View>
+        <Text style={styles.hint}>Stawiasz kroki wolniej niż muzyka? Zwiększ. Szybciej? Zmniejsz.</Text>
+        {plan && <Text style={styles.label}>{planText(plan)}</Text>}
+        {songs.map((song, i) => (
+          <View key={song.file} style={[styles.tile, styles.item, styles.song]}>
+            <View style={styles.side}>
+              <Text style={styles.itemText} numberOfLines={1}>{song.name}</Text>
+              <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>{songText(song, plan)}</Text>
+            </View>
+            {tool('↑', `Wcześniej: ${song.name}`, i > 0 ? () => store.setSongs([...songs.slice(0, i - 1), song, songs[i - 1], ...songs.slice(i + 1)]) : undefined)}
+            {tool('✕', `Usuń: ${song.name}`, () => store.setSongs(songs.filter((other) => other !== song)))}
+          </View>
+        ))}
+        <Tile style={styles.actionLow} label="Dodaj utwory" busy={status !== null} disabled={locked} onPress={add}>
+          <Text style={styles.actionText}>{status ?? '+ Utwory'}</Text>
+        </Tile>
+        {workout && <Text style={styles.hint}>Listę zmienisz po treningu.</Text>}
+        {failed.length > 0 && (
+          <Text style={styles.hint} accessibilityLiveRegion="polite">
+            Nie udało się odczytać: {failed.join(', ')}. Pliki z Apple Music i Spotify są zabezpieczone.
+          </Text>
+        )}
       </ScrollView>
     </Sheet>
   );
@@ -1224,6 +1286,8 @@ function Settings({ onClose }: { onClose: () => void }) {
   const [report, setReport] = useState<'closed' | 'open' | 'sent'>('closed');
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<number | null>(null);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const music = store.planFromMusic();
   const send = () => {
     Sentry.captureFeedback({ message: text.trim() });
     setText('');
@@ -1303,6 +1367,11 @@ function Settings({ onClose }: { onClose: () => void }) {
             >
               <Text style={styles.actionText}>+ Trening</Text>
             </Tile>
+            {music ? <PlanTile plan={music} onPress={() => setMusicOpen(true)} /> : canReadSongs && (
+              <Tile style={styles.actionLow} label="Dodaj trening z muzyki" onPress={() => setMusicOpen(true)}>
+                <Text style={styles.actionText}>+ Trening z muzyki</Text>
+              </Tile>
+            )}
             <GoalSound />
             <Text style={styles.section} accessibilityRole="header">Ekran</Text>
             <Tile
@@ -1368,6 +1437,7 @@ function Settings({ onClose }: { onClose: () => void }) {
           </View>
         )}
       />
+      {musicOpen && <MusicEditor onClose={() => setMusicOpen(false)} />}
       {editing !== null && s.plans[editing] && <PlanEditor index={editing} onClose={() => setEditing(null)} />}
     </Sheet>
   );
@@ -1588,5 +1658,6 @@ const styles = StyleSheet.create({
   result: { color: colors.text, fontSize: 16, fontFamily: fonts.medium },
   busyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sound: { gap: 12 },
+  song: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 0 },
   itemText: { color: colors.text, fontSize: 18, fontFamily: fonts.bold },
 });
