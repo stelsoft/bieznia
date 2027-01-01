@@ -167,7 +167,7 @@ function Main() {
         />
       )}
       <Hour
-        style={landscape ? styles.side : styles.hour} reached={s.goalReached}
+        style={[landscape ? styles.side : styles.hour, aiming && styles.behind]} reached={s.goalReached}
         goal={s.goal?.kind === 'hour' ? hour(s.goal.value) : undefined}
       />
       {/* STOP waits only for its own answer, never for the one to another button. */}
@@ -189,7 +189,7 @@ function Main() {
   );
   const smallStats = low && !!message;
   const goalOf = (kind: Goal['kind']) => {
-    const aim = canAim ? { aiming: aiming === kind, onPress: () => setAiming(aiming === kind ? null : kind) } : undefined;
+    const aim = canAim ? { onPress: () => setAiming(kind) } : undefined;
     if (s.goal?.kind !== kind) return aim;
     const { value, amount } = s.goal;
     return {
@@ -292,37 +292,34 @@ function Main() {
           {now && <StagePanel low wide />}
           {/* From the right: the main buttons are under the right thumb. */}
           <View style={[styles.row, styles.side, styles.fromRight]}>
-            <View style={styles.fill}>
+            <View style={[styles.fill, styles.overShade]}>
               <View style={styles.fill}>{mainButtons}</View>
               {!now && (
-                <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="treadmill" label="Bieżnia" /></View>
+                <View style={[styles.tile, styles.strip, styles.menuLow, aiming && styles.behind]}><Status role="treadmill" label="Bieżnia" /></View>
               )}
             </View>
-            {aiming ? <GoalPanel key={aiming} kind={aiming} low style={styles.overColumns} onClose={() => setAiming(null)} /> : (
-              <>
-                <View style={[styles.fill, styles.wide]}>
-                  {time}
-                  {distance}
-                  {!now && <View style={[styles.row, styles.menuLow]}>{auto}</View>}
-                </View>
-                <View style={[styles.fill, styles.narrow]}>
-                  {favorites}
-                  {!now && (
-                    <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
-                  )}
-                </View>
-                <View style={[styles.fill, styles.wide]}>
-                  {kcal}
-                  {heart}
-                  {!now && <View style={[styles.row, styles.menuLow]}>{devices}{settings}</View>}
-                  {!now && <DevicesMenu upwards open={devicesOpen} onPress={setSheet} />}
-                </View>
-              </>
-            )}
+            <View style={[styles.fill, styles.wide]}>
+              {time}
+              {distance}
+              {!now && <View style={[styles.row, styles.menuLow]}>{auto}</View>}
+            </View>
+            <View style={[styles.fill, styles.narrow]}>
+              {favorites}
+              {!now && (
+                <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
+              )}
+            </View>
+            <View style={[styles.fill, styles.wide]}>
+              {kcal}
+              {heart}
+              {!now && <View style={[styles.row, styles.menuLow]}>{devices}{settings}</View>}
+              {!now && <DevicesMenu upwards open={devicesOpen} onPress={setSheet} />}
+            </View>
             <View style={styles.fill}>
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
               {!now && <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>}
             </View>
+            {aiming && <GoalPopup kind={aiming} style={styles.popupWide} onClose={() => setAiming(null)} />}
           </View>
         </View>
       ) : (
@@ -340,22 +337,17 @@ function Main() {
             {distance}
           </View>
           <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{adjust}</View>
-          {aiming ? (
-            <GoalPanel key={aiming} kind={aiming} low={low} style={low ? styles.overStatsLow : styles.overStats} onClose={() => setAiming(null)} />
-          ) : (
-            <>
-              <View style={[styles.row, styles.side]}>
-                {kcal}
-                {heart}
-              </View>
-              <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
-              <View style={[styles.tile, styles.strip]}>
-                <Status role="treadmill" label="Bieżnia" />
-                <Status role="band" label="Opaska" />
-                {limits}
-              </View>
-            </>
-          )}
+          <View style={[styles.row, styles.side]}>
+            {kcal}
+            {heart}
+          </View>
+          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
+          <View style={[styles.tile, styles.strip]}>
+            <Status role="treadmill" label="Bieżnia" />
+            <Status role="band" label="Opaska" />
+            {limits}
+          </View>
+          {aiming && <GoalPopup kind={aiming} style={low ? styles.popupLow : styles.popup} onClose={() => setAiming(null)} />}
           {/* At the bottom, where the thumb of either hand gets to. */}
           <View style={[styles.row, low ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
           {!now && <DevicesMenu open={devicesOpen} low={low} onPress={setSheet} />}
@@ -623,7 +615,7 @@ function useBlink(on = false) {
   return lit;
 }
 
-function Stat({ label, low, value, small, goal, reached, left, passed = 0, aiming, color = colors.text, onPress }: {
+function Stat({ label, low, value, small, goal, reached, left, passed = 0, color = colors.text, onPress }: {
   label: string;
   low: boolean;
   value: string;
@@ -635,16 +627,14 @@ function Stat({ label, low, value, small, goal, reached, left, passed = 0, aimin
   /** A goal set during the workout: counted down from `passed` in place of the value. */
   left?: Required<Goal>;
   passed?: number;
-  /** Its goal is being chosen. */
-  aiming?: boolean;
   color?: string;
   onPress?: () => void;
 }) {
   const lit = useBlink(reached);
   const dark = lit && { color: colors.background };
   const name = `${label}: ${value}${goal ? `, cel ${goal}${reached ? ' osiągnięty' : ''}` : ''}`;
-  const look = [styles.stat, aiming && styles.statAiming, lit && { backgroundColor: color }];
-  const target = onPress && !left && !reached && !aiming && (
+  const look = [styles.stat, lit && { backgroundColor: color }];
+  const target = onPress && !left && !reached && (
     <View style={[styles.target, { borderColor: color }]}>
       <View style={[styles.targetRing, { borderColor: color }]}><View style={[styles.targetDot, { backgroundColor: color }]} /></View>
     </View>
@@ -682,10 +672,10 @@ function Stat({ label, low, value, small, goal, reached, left, passed = 0, aimin
 const QUICK_GOALS = { duration: [300, 600, 900, 1800], distance: [500, 1000, 2000, 5000], kcal: [25, 50, 100, 200] };
 const QUESTIONS = { duration: 'Jeszcze ile czasu?', distance: 'Jeszcze ile kilometrów?', kcal: 'Jeszcze ile kalorii?' };
 
-/** A goal counted from now. Unlike a sheet it leaves the speed, the pause and STOP free. */
-function GoalPanel({ kind, low, style, onClose }: {
+/** A goal counted from now. Unlike a sheet it leaves the pause and STOP free: they are drawn over its shade. */
+function GoalPopup({ kind, style, onClose }: {
   kind: Goal['kind'];
-  low: boolean;
+  /** Where there is room next to those buttons. */
   style: React.ComponentProps<typeof View>['style'];
   onClose: () => void;
 }) {
@@ -697,42 +687,53 @@ function GoalPanel({ kind, low, style, onClose }: {
     onClose();
   };
   return (
-    <View style={[styles.goalPanel, low && styles.goalPanelLow, style]}>
-      <View style={styles.header}>
-        <Text style={[styles.itemText, styles.side]} numberOfLines={1} adjustsFontSizeToFit>{QUESTIONS[kind]}</Text>
-        {goal && (
-          <Tile
-            style={styles.tool} label="Usuń cel"
-            onPress={() => {
-              store.setGoal(null);
-              onClose();
-            }}
-          >
-            <Text style={styles.chipText}>Usuń cel</Text>
-          </Tile>
-        )}
-        <Tile style={styles.tool} label="Zamknij" onPress={onClose}><Text style={styles.toolText}>✕</Text></Tile>
+    <>
+      <Pressable
+        style={styles.shade} accessible={false}
+        onPress={() => {
+          if (!wakingTouch) onClose();
+          wakingTouch = false;
+        }}
+      />
+      <View style={[styles.popupPlace, style]} pointerEvents="box-none" accessibilityViewIsModal>
+        <View style={styles.goalPanel}>
+          <View style={styles.header}>
+            <Text style={[styles.itemText, styles.side]} numberOfLines={1} adjustsFontSizeToFit>{QUESTIONS[kind]}</Text>
+            {goal && (
+              <Tile
+                style={[styles.tool, styles.remove]} label="Usuń cel"
+                onPress={() => {
+                  store.setGoal(null);
+                  onClose();
+                }}
+              >
+                <Text style={[styles.chipText, styles.removeText]}>Usuń cel</Text>
+              </Tile>
+            )}
+            <Tile style={styles.tool} label="Zamknij" onPress={onClose}><Text style={styles.toolText}>✕</Text></Tile>
+          </View>
+          <View style={[styles.row, styles.quickGoals]}>
+            {QUICK_GOALS[kind].map((amount) => (
+              <Tile key={amount} style={styles.chip} label={`Ustaw cel: jeszcze ${goalText({ kind, value: amount })}`} onPress={() => choose(amount)}>
+                <Text style={[styles.quickGoalText, { color: GOAL_COLORS[kind] }]} numberOfLines={1} adjustsFontSizeToFit>{GOALS[kind].text(amount)}</Text>
+                <Text style={styles.chipNote}>{GOALS[kind].unit}</Text>
+              </Tile>
+            ))}
+          </View>
+          <View style={styles.row}>
+            <Setting
+              label="Inny" unit={kind === 'duration' ? `do ${hour(minute + own.value * 1000)}` : GOALS[kind].unit}
+              value={kind === 'duration' ? goalText(own) : GOALS[kind].text(own.value)} color={GOAL_COLORS[kind]}
+              onChange={(direction) => store.changeGoal(movedGoal(own, direction))}
+            />
+            <Tile style={styles.pick} label={`Ustaw cel: jeszcze ${goalText(own)}, własny`} onPress={() => choose(own.value)}>
+              <Text style={styles.chipText}>Ustaw</Text>
+            </Tile>
+          </View>
+          <Text style={[styles.label, styles.goalHint]}>Liczone od teraz, pas jedzie dalej</Text>
+        </View>
       </View>
-      <View style={[styles.row, styles.quickGoals]}>
-        {QUICK_GOALS[kind].map((amount) => (
-          <Tile key={amount} style={styles.chip} label={`Ustaw cel: jeszcze ${goalText({ kind, value: amount })}`} onPress={() => choose(amount)}>
-            <Text style={[styles.quickGoalText, { color: GOAL_COLORS[kind] }]} numberOfLines={1} adjustsFontSizeToFit>{GOALS[kind].text(amount)}</Text>
-            <Text style={styles.chipNote}>{GOALS[kind].unit}</Text>
-          </Tile>
-        ))}
-      </View>
-      <View style={styles.row}>
-        <Setting
-          label="Inny" unit={kind === 'duration' ? `do ${hour(minute + own.value * 1000)}` : GOALS[kind].unit}
-          value={kind === 'duration' ? goalText(own) : GOALS[kind].text(own.value)} color={GOAL_COLORS[kind]}
-          onChange={(direction) => store.changeGoal(movedGoal(own, direction))}
-        />
-        <Tile style={styles.pick} label={`Ustaw cel: jeszcze ${goalText(own)}, własny`} onPress={() => choose(own.value)}>
-          <Text style={styles.chipText}>Ustaw</Text>
-        </Tile>
-      </View>
-      {!low && <Text style={[styles.label, styles.goalHint]}>Liczone od teraz, pas jedzie dalej</Text>}
-    </View>
+    </>
   );
 }
 
@@ -911,8 +912,8 @@ function GoalSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Cel treningu" onClose={onClose}>
       <ScrollView contentContainerStyle={styles.settings}>
         {(goal || plan) && (
-          <Tile style={styles.actionLow} label="Bez celu" onPress={() => choose(null)}>
-            <Text style={styles.actionText}>Bez celu</Text>
+          <Tile style={[styles.actionLow, styles.remove]} label="Usuń cel" onPress={() => choose(null)}>
+            <Text style={[styles.actionText, styles.removeText]}>Usuń cel</Text>
           </Tile>
         )}
         <Text style={styles.section} accessibilityRole="header">Tylko na ten raz</Text>
@@ -1499,10 +1500,8 @@ const styles = StyleSheet.create({
   pick: { width: 84 },
   // Still a measurement: dark and flat, the target tells that it can be touched.
   statButton: { backgroundColor: colors.tile, borderWidth: 0 },
-  // An outline, as a border would take the room of the digits.
-  statAiming: { outlineWidth: 3, outlineColor: colors.text, outlineStyle: 'solid' },
   target: {
-    position: 'absolute', top: 8, right: 8, width: 28, height: 28, borderRadius: 14, borderWidth: 2.5,
+    position: 'absolute', top: 5, right: 5, width: 28, height: 28, borderRadius: 14, borderWidth: 2.5,
     alignItems: 'center', justifyContent: 'center',
   },
   targetRing: { width: 15, height: 15, borderRadius: 7.5, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
@@ -1510,18 +1509,20 @@ const styles = StyleSheet.create({
   statValueLeft: { fontSize: 58, lineHeight: 60 },
   goalBar: { alignSelf: 'stretch', height: 7, marginVertical: 3, marginHorizontal: 14, borderRadius: 4, backgroundColor: colors.button },
   goalBarDone: { height: 7, borderRadius: 4, backgroundColor: colors.start },
-  goalPanel: {
-    justifyContent: 'center', gap: 10, padding: 10, borderRadius: 18, borderWidth: 1.5, borderColor: colors.edge, backgroundColor: '#1a2236',
-  },
-  goalPanelLow: { gap: 6, padding: 5 },
-  quickGoals: { flexShrink: 1, flexGrow: 1, flexBasis: 72, maxHeight: 84 },
+  // Over the whole screen, past the margins of the safe area.
+  shade: { position: 'absolute', top: -150, bottom: -150, left: -150, right: -150, backgroundColor: '#1b1f29d9' },
+  overShade: { zIndex: 1 },
+  behind: { opacity: 0.25 },
+  popupPlace: { position: 'absolute', top: 0, left: 0, right: 0, justifyContent: 'center' },
+  popup: { bottom: 124 },
+  popupLow: { bottom: 92 },
+  popupWide: { bottom: 0, left: '16.5%', right: '16.5%' },
+  goalPanel: { gap: 10, padding: 12, borderRadius: 18, borderWidth: 1.5, borderColor: colors.edge, backgroundColor: '#1a2236' },
+  quickGoals: { height: 72 },
   quickGoalText: { fontSize: 30, lineHeight: 34, fontFamily: fonts.bold },
   goalHint: { textAlign: 'center' },
-  // As high as what it replaces: a half of the space for measurements, the favourites, the strip and the gaps.
-  overStats: { flexGrow: 1, flexShrink: 1, flexBasis: 136 },
-  overStatsLow: { flexGrow: 1, flexShrink: 1, flexBasis: 120 },
-  // The three columns between the speed and the main buttons.
-  overColumns: { flex: 4.25 },
+  remove: { borderColor: colors.stop },
+  removeText: { color: colors.stop },
   share: { height: 44, paddingHorizontal: 14 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', gap: 10 },
   bubble: {
