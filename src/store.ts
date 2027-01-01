@@ -598,6 +598,10 @@ export function setGoal(goal: Goal | HourGoal | null, plan: Plan | null = null) 
   set({ goal, plan, goalReached: false, finished: null });
 }
 
+/** From now on, while the belt moves. */
+export const addGoal = (kind: Goal['kind'], amount: number) =>
+  setGoal({ kind, value: (state.workout?.[kind] ?? 0) + amount, amount });
+
 function signal(sound: 'goal' | 'stage') {
   Vibration.vibrate();
   playSound(sound).catch((e) => Sentry.logger.warn('no sound', { sound, cause: cause(e) }));

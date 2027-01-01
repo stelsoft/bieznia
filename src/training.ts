@@ -69,7 +69,12 @@ export type Workout = {
 };
 
 /** What to reach in one workout, in the units of `Workout`. */
-export type Goal = { kind: 'duration' | 'distance' | 'kcal'; value: number };
+export type Goal = {
+  kind: 'duration' | 'distance' | 'kcal';
+  value: number;
+  /** Set during the workout: how much of it was still to go then. */
+  amount?: number;
+};
 
 /** Of the day, for one workout only. `value` is a time stamp. */
 export type HourGoal = { kind: 'hour'; value: number };

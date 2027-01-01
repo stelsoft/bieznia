@@ -14,7 +14,7 @@ import { BleState } from 'react-native-ble-manager';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { loadWorkouts } from './src/storage';
 import {
-  agoText, averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, planName, planText, resultsText, short, stageText, targetText,
+  agoText, averageHr, averageSpeed, calories, clock, decimal, GOALS, goalText, hour, leftText, planName, planText, resultsText, short, stageText, targetText,
 } from './src/format';
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
@@ -99,6 +99,12 @@ function Main() {
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
   const now = s.workout && progress(s.workout, s.speed);
   const changing = !!now?.next && now.seconds <= WARNING;
+  // A goal can be set on a moving belt too. A training with stages has its own.
+  const canAim = !now && !!s.workout && (moving || s.paused);
+  const [aiming, setAiming] = useState<Goal['kind'] | null>(null);
+  useEffect(() => {
+    if (!canAim) setAiming(null);
+  }, [canAim]);
 
   useEffect(() => {
     if (!s.keepAwake) return;
@@ -182,8 +188,15 @@ function Main() {
     </>
   );
   const smallStats = low && !!message;
-  const goalOf = (kind: Goal['kind']) => (s.goal?.kind === kind
-    ? { goal: GOALS[kind].text(s.goal.value), reached: s.goalReached } : undefined);
+  const goalOf = (kind: Goal['kind']) => {
+    const aim = canAim ? { aiming: aiming === kind, onPress: () => setAiming(aiming === kind ? null : kind) } : undefined;
+    if (s.goal?.kind !== kind) return aim;
+    const { value, amount } = s.goal;
+    return {
+      ...aim, reached: s.goalReached, goal: amount === undefined ? GOALS[kind].text(value) : goalText({ kind, value: amount }),
+      left: amount === undefined || s.goalReached ? undefined : { kind, value, amount },
+    };
+  };
   const time = (
     <Time
       key={s.workout?.startedAt} low={smallStats} duration={s.workout?.duration ?? 0} start={s.clockStart}
@@ -192,13 +205,13 @@ function Main() {
   );
   const distance = (
     <Stat
-      label="Km" low={smallStats} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} color={colors.distance}
+      label="Km" low={smallStats} value={decimal((s.workout?.distance ?? 0) / 1000, 2)} passed={s.workout?.distance} color={colors.distance}
       {...goalOf('distance')}
     />
   );
   const kcal = (
     <Stat
-      label="Kalorie" low={smallStats} value={calories(s.workout?.kcal ?? 0)} color={colors.kcal} {...goalOf('kcal')}
+      label="Kalorie" low={smallStats} value={calories(s.workout?.kcal ?? 0)} passed={s.workout?.kcal} color={colors.kcal} {...goalOf('kcal')}
     />
   );
   const heart = <Stat label="Tętno" low={smallStats} value={s.hr === null ? '--' : String(s.hr)} color={colors.heart} />;
@@ -285,23 +298,27 @@ function Main() {
                 <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="treadmill" label="Bieżnia" /></View>
               )}
             </View>
-            <View style={[styles.fill, styles.wide]}>
-              {time}
-              {distance}
-              {!now && <View style={[styles.row, styles.menuLow]}>{auto}</View>}
-            </View>
-            <View style={[styles.fill, styles.narrow]}>
-              {favorites}
-              {!now && (
-                <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
-              )}
-            </View>
-            <View style={[styles.fill, styles.wide]}>
-              {kcal}
-              {heart}
-              {!now && <View style={[styles.row, styles.menuLow]}>{devices}{settings}</View>}
-              {!now && <DevicesMenu upwards open={devicesOpen} onPress={setSheet} />}
-            </View>
+            {aiming ? <GoalPanel key={aiming} kind={aiming} low style={styles.overColumns} onClose={() => setAiming(null)} /> : (
+              <>
+                <View style={[styles.fill, styles.wide]}>
+                  {time}
+                  {distance}
+                  {!now && <View style={[styles.row, styles.menuLow]}>{auto}</View>}
+                </View>
+                <View style={[styles.fill, styles.narrow]}>
+                  {favorites}
+                  {!now && (
+                    <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
+                  )}
+                </View>
+                <View style={[styles.fill, styles.wide]}>
+                  {kcal}
+                  {heart}
+                  {!now && <View style={[styles.row, styles.menuLow]}>{devices}{settings}</View>}
+                  {!now && <DevicesMenu upwards open={devicesOpen} onPress={setSheet} />}
+                </View>
+              </>
+            )}
             <View style={styles.fill}>
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
               {!now && <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>}
@@ -323,16 +340,22 @@ function Main() {
             {distance}
           </View>
           <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{adjust}</View>
-          <View style={[styles.row, styles.side]}>
-            {kcal}
-            {heart}
-          </View>
-          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
-          <View style={[styles.tile, styles.strip]}>
-            <Status role="treadmill" label="Bieżnia" />
-            <Status role="band" label="Opaska" />
-            {limits}
-          </View>
+          {aiming ? (
+            <GoalPanel key={aiming} kind={aiming} low={low} style={low ? styles.overStatsLow : styles.overStats} onClose={() => setAiming(null)} />
+          ) : (
+            <>
+              <View style={[styles.row, styles.side]}>
+                {kcal}
+                {heart}
+              </View>
+              <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
+              <View style={[styles.tile, styles.strip]}>
+                <Status role="treadmill" label="Bieżnia" />
+                <Status role="band" label="Opaska" />
+                {limits}
+              </View>
+            </>
+          )}
           {/* At the bottom, where the thumb of either hand gets to. */}
           <View style={[styles.row, low ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
           {!now && <DevicesMenu open={devicesOpen} low={low} onPress={setSheet} />}
@@ -533,10 +556,7 @@ function Status({ role, label }: { role: Role; label: string }) {
 function Time({ duration, start, ...stat }: {
   duration: number;
   start: number | null;
-  low: boolean;
-  goal?: string;
-  reached?: boolean;
-}) {
+} & Omit<React.ComponentProps<typeof Stat>, 'label' | 'value' | 'small' | 'passed' | 'color'>) {
   const [shown, setShown] = useState(duration);
   useEffect(() => {
     if (start === null) {
@@ -553,12 +573,11 @@ function Time({ duration, start, ...stat }: {
   }, [duration, start]);
   return (
     <Stat
-      {...stat} label="Czas" value={clock(shown)} small={String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}
+      {...stat} label="Czas" value={clock(shown)} passed={shown} small={String(Math.floor((shown % 1) * 1000)).padStart(3, '0')}
     />
   );
 }
 
-/** The status bar with the hour is hidden on a phone that lies on its side or stands upside down. */
 /** When the current minute began. */
 function useMinute() {
   const read = () => Math.floor(Date.now() / 60_000) * 60_000;
@@ -570,6 +589,7 @@ function useMinute() {
   return minute;
 }
 
+/** The status bar with the hour is hidden on a phone that lies on its side or stands upside down. */
 function Hour({ style, goal, reached }: {
   style: React.ComponentProps<typeof View>['style'];
   goal?: string;
@@ -603,7 +623,7 @@ function useBlink(on = false) {
   return lit;
 }
 
-function Stat({ label, low, value, small, goal, reached, color = colors.text }: {
+function Stat({ label, low, value, small, goal, reached, left, passed = 0, aiming, color = colors.text, onPress }: {
   label: string;
   low: boolean;
   value: string;
@@ -612,20 +632,102 @@ function Stat({ label, low, value, small, goal, reached, color = colors.text }: 
   goal?: string;
   /** Blinks from now on. */
   reached?: boolean;
+  /** A goal set during the workout: counted down from `passed` in place of the value. */
+  left?: Required<Goal>;
+  passed?: number;
+  /** Its goal is being chosen. */
+  aiming?: boolean;
   color?: string;
+  onPress?: () => void;
 }) {
   const lit = useBlink(reached);
   const dark = lit && { color: colors.background };
-  return (
-    <View
-      style={[styles.tile, styles.stat, lit && { backgroundColor: color }]} accessible
-      accessibilityLabel={`${label}: ${value}${goal ? `, cel ${goal}${reached ? ' osiągnięty' : ''}` : ''}`}
-    >
+  const name = `${label}: ${value}${goal ? `, cel ${goal}${reached ? ' osiągnięty' : ''}` : ''}`;
+  const look = [styles.stat, aiming && styles.statAiming, lit && { backgroundColor: color }];
+  const plus = onPress && !left && !reached && !aiming && <View style={styles.plus}><Text style={styles.plusText}>+</Text></View>;
+  if (left) {
+    const togo = Math.max(0, left.value - passed);
+    const text = leftText(left.kind, togo);
+    return (
+      <Tile style={[styles.statButton, look]} label={`${name}, zostało ${text}`} onPress={onPress!}>
+        <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>Zostało z {goal}</Text>
+        <Text style={[styles.statValue, styles.statValueLeft, low && styles.statValueLow, { color }]} numberOfLines={1} adjustsFontSizeToFit>
+          {text.split(' ')[0]}
+        </Text>
+        <View style={styles.goalBar}>
+          <View style={[styles.goalBarDone, { width: `${Math.min(100, Math.max(0, 100 - (togo / left.amount) * 100))}%` }]} />
+        </View>
+        <Text style={styles.label} numberOfLines={1}>razem {value}</Text>
+      </Tile>
+    );
+  }
+  const content = (
+    <>
       <Text style={[styles.label, dark]} numberOfLines={1} adjustsFontSizeToFit>{goal ? `${label} · cel ${goal}` : label}</Text>
       <View style={styles.statRow}>
         <Text style={[styles.statValue, low && styles.statValueLow, { color }, dark]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
         {small && <Text style={[styles.label, styles.statSmall, dark]}>{small}</Text>}
       </View>
+      {plus}
+    </>
+  );
+  return onPress ? <Tile style={[styles.statButton, look]} label={`${name}. Ustaw cel`} onPress={onPress}>{content}</Tile>
+    : <View style={[styles.tile, look]} accessible accessibilityLabel={name}>{content}</View>;
+}
+
+const QUICK_GOALS = { duration: [300, 600, 900, 1800], distance: [500, 1000, 2000, 5000], kcal: [25, 50, 100, 200] };
+const QUESTIONS = { duration: 'Jeszcze ile czasu?', distance: 'Jeszcze ile kilometrów?', kcal: 'Jeszcze ile kalorii?' };
+
+/** A goal counted from now. Unlike a sheet it leaves the speed, the pause and STOP free. */
+function GoalPanel({ kind, low, style, onClose }: {
+  kind: Goal['kind'];
+  low: boolean;
+  style: React.ComponentProps<typeof View>['style'];
+  onClose: () => void;
+}) {
+  const { goal, goals } = useStore();
+  const minute = useMinute();
+  const own = { kind, value: goals[kind] };
+  const choose = (amount: number) => {
+    store.addGoal(kind, amount);
+    onClose();
+  };
+  return (
+    <View style={[styles.goalPanel, low && styles.goalPanelLow, style]}>
+      <View style={styles.header}>
+        <Text style={[styles.itemText, styles.side]} numberOfLines={1} adjustsFontSizeToFit>{QUESTIONS[kind]}</Text>
+        {goal && (
+          <Tile
+            style={styles.tool} label="Usuń cel"
+            onPress={() => {
+              store.setGoal(null);
+              onClose();
+            }}
+          >
+            <Text style={styles.chipText}>Usuń cel</Text>
+          </Tile>
+        )}
+        <Tile style={styles.tool} label="Zamknij" onPress={onClose}><Text style={styles.toolText}>✕</Text></Tile>
+      </View>
+      <View style={[styles.row, styles.quickGoals]}>
+        {QUICK_GOALS[kind].map((amount) => (
+          <Tile key={amount} style={styles.chip} label={`Ustaw cel: jeszcze ${goalText({ kind, value: amount })}`} onPress={() => choose(amount)}>
+            <Text style={[styles.quickGoalText, { color: GOAL_COLORS[kind] }]} numberOfLines={1} adjustsFontSizeToFit>{GOALS[kind].text(amount)}</Text>
+            <Text style={styles.chipNote}>{GOALS[kind].unit}</Text>
+          </Tile>
+        ))}
+      </View>
+      <View style={styles.row}>
+        <Setting
+          label="Inny" unit={kind === 'duration' ? `do ${hour(minute + own.value * 1000)}` : GOALS[kind].unit}
+          value={kind === 'duration' ? goalText(own) : GOALS[kind].text(own.value)} color={GOAL_COLORS[kind]}
+          onChange={(direction) => store.changeGoal(movedGoal(own, direction))}
+        />
+        <Tile style={styles.pick} label={`Ustaw cel: jeszcze ${goalText(own)}, własny`} onPress={() => choose(own.value)}>
+          <Text style={styles.chipText}>Ustaw</Text>
+        </Tile>
+      </View>
+      {!low && <Text style={[styles.label, styles.goalHint]}>Liczone od teraz, pas jedzie dalej</Text>}
     </View>
   );
 }
@@ -1349,6 +1451,30 @@ const styles = StyleSheet.create({
   stageCell: { flex: 1, color: colors.text, fontSize: 15, fontFamily: fonts.medium, textAlign: 'right' },
   stageName: { flex: 1.6, color: colors.muted, textAlign: 'left' },
   pick: { width: 84 },
+  // Still a measurement: dark and flat, the plus tells that it can be touched.
+  statButton: { backgroundColor: colors.tile, borderWidth: 0 },
+  // An outline, as a border would take the room of the digits.
+  statAiming: { outlineWidth: 3, outlineColor: colors.text, outlineStyle: 'solid' },
+  plus: {
+    position: 'absolute', top: 8, right: 8, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.button, borderWidth: 1.5, borderColor: colors.edge,
+  },
+  plusText: { color: colors.text, fontSize: 17, lineHeight: 19, fontWeight: '400' },
+  statValueLeft: { fontSize: 58, lineHeight: 60 },
+  goalBar: { alignSelf: 'stretch', height: 7, marginVertical: 3, marginHorizontal: 14, borderRadius: 4, backgroundColor: colors.button },
+  goalBarDone: { height: 7, borderRadius: 4, backgroundColor: colors.start },
+  goalPanel: {
+    justifyContent: 'center', gap: 10, padding: 10, borderRadius: 18, borderWidth: 1.5, borderColor: colors.edge, backgroundColor: '#1a2236',
+  },
+  goalPanelLow: { gap: 6, padding: 5 },
+  quickGoals: { flexShrink: 1, flexGrow: 1, flexBasis: 72, maxHeight: 84 },
+  quickGoalText: { fontSize: 30, lineHeight: 34, fontFamily: fonts.bold },
+  goalHint: { textAlign: 'center' },
+  // As high as what it replaces: a half of the space for measurements, the favourites, the strip and the gaps.
+  overStats: { flexGrow: 1, flexShrink: 1, flexBasis: 136 },
+  overStatsLow: { flexGrow: 1, flexShrink: 1, flexBasis: 120 },
+  // The three columns between the speed and the main buttons.
+  overColumns: { flex: 4.25 },
   share: { height: 44, paddingHorizontal: 14 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', gap: 10 },
   bubble: {

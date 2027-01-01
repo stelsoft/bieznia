@@ -559,6 +559,26 @@ test('an hour as the goal signals at that hour and is dropped when it passed bef
   }
 });
 
+test('a goal set during the workout counts from that moment and can be repeated', () => {
+  const at = (elapsed: number) => receive('2acd', [0, 4, 0x2c, 1, elapsed & 0xff, elapsed >> 8]);
+  at(0);
+  at(100);
+  const workout = store.useStore().workout!;
+  sounds.length = 0;
+  store.addGoal('duration', 300);
+  assert.equal(store.useStore().workout, workout, 'the workout goes on');
+  assert.deepEqual(store.useStore().goal, { kind: 'duration', value: workout.duration + 300, amount: 300 });
+  at(100 + 299);
+  assert.equal(store.useStore().goalReached, false);
+  at(100 + 300);
+  assert.equal(store.useStore().goalReached, true);
+  assert.deepEqual(sounds, ['goal']);
+  store.addGoal('duration', 300);
+  assert.equal(store.useStore().goalReached, false);
+  assert.equal(store.useStore().goal!.value, workout.duration + 600);
+  assert.deepEqual(ble.writes, []);
+});
+
 test('history dates are relative for a week, by calendar days', () => {
   const at = mock.method(Date, 'now', () => new Date(2026, 9, 26, 0, 10).getTime()); // the night after a clock change
   const ago = (day: number, h: number, minute: number) => agoText(new Date(2026, 9, day, h, minute).getTime());

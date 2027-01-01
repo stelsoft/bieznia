@@ -48,14 +48,18 @@ export function planText({ stages, rounds }: Plan) {
   ].filter(Boolean).join(' · ');
 }
 
+export function leftText(kind: Goal['kind'], left: number) {
+  if (kind === 'distance') return `${decimal(left / 1000, 2)} km`;
+  if (kind === 'kcal') return `${calories(left)} kcal`;
+  return clock(Math.ceil(left));
+}
+
 /** The current stage in words, or null for a workout without a plan. `doing` replaces its target. */
 export function stageText(workout: Workout, speed: number, doing?: string) {
   const p = progress(workout, speed);
   if (!p) return null;
   if (p.done) return { title: 'Trening ukończony', note: 'Taśma jedzie dalej do STOP' };
-  const { kind } = p.stage.goal;
-  const left = kind === 'duration' ? clock(p.left)
-    : kind === 'distance' ? `${decimal(p.left / 1000, 2)} km` : `${calories(p.left)} kcal`;
+  const left = leftText(p.stage.goal.kind, p.left);
   return {
     title: `Etap ${p.index + 1}/${p.total} · ${doing ?? targetText(p.stage)}`,
     note: p.next && p.seconds <= WARNING ? `Za ${Math.max(1, Math.ceil(p.seconds))} s: ${targetText(p.next)}`
