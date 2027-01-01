@@ -175,7 +175,7 @@ async function setUp(role: Role, device: SavedDevice, stale: () => boolean) {
       fail(`${device.name} nie odpowiada w standardzie ${device.fitshow ? 'FitShow' : 'FTMS ani FitShow'}. Usługi: ${services}`,
         { services, model: device.name }, 'Nieobsługiwana bieżnia');
     } else {
-      fail(`${device.name} nie udostępnia tętna. Włącz w opasce udostępnianie tętna. Usługi: ${services}`,
+      fail(`${device.name} nie udostępnia tętna. Włącz w opasce lub zegarku udostępnianie tętna. Usługi: ${services}`,
         { services }, 'Opaska bez tętna');
     }
     return;

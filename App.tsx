@@ -881,14 +881,18 @@ function Picker({ role, onClose }: { role: Role; onClose: () => void }) {
     onClose();
   };
   return (
-    <Sheet title={role === 'treadmill' ? 'Wybierz bieżnię' : 'Wybierz opaskę'} onClose={close}>
+    <Sheet title={role === 'treadmill' ? 'Wybierz bieżnię' : 'Opaska lub zegarek'} onClose={close}>
       <FlatList
         ListHeaderComponent={
           <>
             <Text style={styles.hint}>
               {role === 'treadmill'
                 ? 'Włącz bieżnię i zamknij inne aplikacje, które są z nią połączone.'
-                : 'Xiaomi: w opasce włącz Ustawienia > udostępnianie tętna (Share HR). Polar: załóż czujnik, a w zegarku włącz „Share HR” przed startem treningu.'}
+                : [
+                  'Garmin: przytrzymaj LIGHT i wybierz ikonę nadawania tętna (Broadcast Heart Rate), potem naciśnij START. Zostaw ten ekran włączony na cały trening.',
+                  'Xiaomi: w opasce włącz Ustawienia > udostępnianie tętna (Share HR).',
+                  'Polar: załóż czujnik, a w zegarku włącz „Share HR” przed startem treningu.',
+                ].join('\n\n')}
             </Text>
             {saved && (
               <Tile style={styles.item} label={`Rozłącz ${saved.name}`} onPress={() => store.forget(role)}>

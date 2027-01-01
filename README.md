@@ -30,7 +30,7 @@ Zrzuty z podglądu w przeglądarce z symulowaną bieżnią.
 
 AUTO wyłącza się po zmianie prędkości ręcznie lub pilotem, po 30 s bez tętna, po pauzie lub zatrzymaniu taśmy i po utracie połączenia z bieżnią. Taśma zachowuje wtedy ostatnią prędkość. Aplikacja nie zastępuje klucza bezpieczeństwa.
 
-Opaska musi udostępniać tętno przez standardową usługę Bluetooth Heart Rate (`180D`).
+Opaska lub zegarek musi udostępniać tętno przez standardową usługę Bluetooth Heart Rate (`180D`). Garmin Forerunner: przytrzymaj LIGHT, wybierz nadawanie tętna (Broadcast Heart Rate) i naciśnij START. Starsze modele, np. 245, nadają przez Bluetooth tylko w aktywności Virtual Run.
 
 Expo Go nie wystarczy, bo aplikacja używa natywnego modułu Bluetooth.
 
