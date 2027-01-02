@@ -1271,12 +1271,17 @@ function UpdateTile() {
     <>
       <Text style={styles.section} accessibilityRole="header">Aktualizacja</Text>
       <Tile
-        style={[styles.item, styles.toggle]} label={`Aktualizacja: ${text}`} busy={status === 'checking'}
+        style={[styles.item, styles.toggle]} label={`Wersja ${process.env.EXPO_PUBLIC_VERSION}. Aktualizacja: ${text}`} busy={status === 'checking'}
         disabled={status === 'checking' || workout !== null} onPress={update}
       >
-        <Text style={styles.label}>
-          Wersja z {Updates.createdAt?.toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
-        </Text>
+        <View style={styles.side}>
+          <Text style={styles.itemText}>Wersja {process.env.EXPO_PUBLIC_VERSION}</Text>
+          <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit>
+            {Updates.createdAt?.toLocaleString('pl-PL', { dateStyle: 'medium', timeStyle: 'short' })}
+          </Text>
+          {/* Updates do not change it, only a newly installed file does. */}
+          <Text style={styles.label}>{Platform.OS === 'ios' ? 'IPA' : 'APK'} {Updates.runtimeVersion?.slice(0, 8)}</Text>
+        </View>
         <View style={styles.busyRow}>
           {status === 'checking' && <ActivityIndicator color={colors.text} />}
           <Text style={[styles.itemText, { color: isUpdatePending ? colors.start : colors.text }]}>{text}</Text>

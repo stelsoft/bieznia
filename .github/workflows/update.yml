@@ -19,6 +19,10 @@ jobs:
       SITE: bieznia.stelsoft.pl
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The number in the settings: how many commits the code has.
+      - run: echo "EXPO_PUBLIC_VERSION=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
