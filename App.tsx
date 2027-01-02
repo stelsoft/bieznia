@@ -21,7 +21,7 @@ import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
 import { listOf, videoOf } from './src/youtube';
-import { YouTube } from './src/YouTube';
+import { VideoPlayer } from './src/VideoPlayer';
 import {
   FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, movedGoal, progress, stageResults, WARNING,
   GOAL_STEPS, type Goal, type HourGoal, type Plan, type Stage, type Workout,
@@ -318,7 +318,7 @@ function Main() {
                 <View style={[styles.row, styles.side]}>{kcal}{heart}</View>
               </View>
             )}
-            {video && <YouTube style={styles.videoWide} />}
+            {video && <VideoPlayer style={styles.videoWide} />}
             {!video && <View style={[styles.fill, styles.wide]}>
               {time}
               {distance}
@@ -353,7 +353,7 @@ function Main() {
             </View>
           )}
           {messageTile}
-          {video && <YouTube style={{ height: Math.max(200, ((width - insets.paddingLeft - insets.paddingRight) * 9) / 16) }} />}
+          {video && <VideoPlayer style={{ height: Math.max(200, ((width - insets.paddingLeft - insets.paddingRight) * 9) / 16) }} />}
           <View style={[styles.row, styles.side]}>
             {time}
             {distance}
@@ -1161,7 +1161,7 @@ function MusicEditor({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <>
-            {status !== null && <YouTube style={styles.video} />}
+            {status !== null && <VideoPlayer style={styles.video} />}
             <TextInput
               style={[styles.input, styles.name]} accessibilityLabel="Link do playlisty" placeholder="Wklej link do playlisty"
               placeholderTextColor={colors.muted} value={link} editable={!locked} autoFocus autoCapitalize="none" autoCorrect={false}

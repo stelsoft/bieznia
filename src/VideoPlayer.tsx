@@ -6,7 +6,7 @@ import * as youtube from './youtube';
 const source = { html: youtube.PAGE, baseUrl: youtube.ORIGIN };
 
 /** Only one at a time. YouTube wants it at least 200×200 and with nothing over it. */
-export function YouTube({ style }: { style?: StyleProp<ViewStyle> }) {
+export function VideoPlayer({ style }: { style?: StyleProp<ViewStyle> }) {
   const view = useRef<WebView<object>>(null);
   // A new view after the system has closed the page: a reload would look for it on the internet.
   const [opened, setOpened] = useState(0);
