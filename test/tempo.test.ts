@@ -54,3 +54,10 @@ test('a plan: a speed for the step, the limit, and the time of each part', () =>
     [['a', 0, 60, 3.8], ['a', 60, 60, 5.5], ['b', 0, 120, 6], ['c', 0, 60, 5.5]],
   );
 });
+
+test('a song without a known tempo keeps the speed of the one before', () => {
+  const song = (file: string, bpm?: number) =>
+    ({ file, name: file, seconds: 60, sections: bpm ? [{ from: 0, seconds: 60, bpm }] : [] });
+  const { stages } = musicPlan([song('a'), song('b', 100), song('c')], 5, 6, { min: 0.8, max: 14, step: 0.1 });
+  assert.deepEqual(stages.map((stage) => [stage.goal.value, stage.speed]), [[60, 5], [60, 3.5], [60, 3.5]]);
+});

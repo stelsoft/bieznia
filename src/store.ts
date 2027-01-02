@@ -9,6 +9,7 @@ import * as ftms from './ftms';
 import * as music from './music';
 import { loadSettings, saveSettings, saveWorkout, type SavedDevice, type Settings } from './storage';
 import { musicPlan, type Song } from './tempo';
+import { videoOf } from './youtube';
 import {
   addToWorkout, AUTO_INTERVAL, clampSpeed, clockStart, FIRST_GOALS, FIRST_STAGE, movedLength, newWorkout, nextAutoSpeed,
   nextMark, progress, restInStage, WARNING, type Goal, type HourGoal, type HrSample, type Plan, type Stage, type Workout,
@@ -47,6 +48,8 @@ type State = Settings & {
   /** Also after the last stage of a plan. */
   goalReached: boolean;
   message: string | null;
+  /** The stage waits for its video, the belt keeps the speed. */
+  waiting: boolean;
   /** The phone stands on its top edge. */
   upsideDown: boolean;
 };
@@ -61,7 +64,7 @@ let state: State = {
   found: [],
   range: ftms.DEFAULT_RANGE,
   speed: 0, wanted: null, hr: null, auto: false, paused: false, slowPause: false, pending: null, clockStart: null, starting: false,
-  workout: null, finished: null, goal: null, plan: null, goalReached: false, message: null, upsideDown: false,
+  workout: null, finished: null, goal: null, plan: null, goalReached: false, message: null, waiting: false, upsideDown: false,
 };
 
 const listeners = new Set<() => void>();
@@ -625,9 +628,11 @@ export const setSongs = (songs: Song[]) => {
   gone.forEach(music.removeSong);
 };
 
-/** The names of files that cannot be read. */
-export async function addSongs(onProgress: (song: number, all: number) => void) {
-  const { songs, failed } = await music.pickSongs(onProgress);
+/** Files, or a YouTube playlist. Returns the names of songs that cannot be used, null for a playlist that cannot be read. */
+export async function addSongs(onProgress: (song: number, all: number) => void, list?: string) {
+  const added = await (list ? music.readPlaylist(list, state.songs.map(({ file }) => file), onProgress) : music.pickSongs(onProgress));
+  if (!added) return null;
+  const { songs, failed } = added;
   setSongs([...state.songs, ...songs]);
   Sentry.logger.info('music: songs', { added: songs.length, failed: failed.length, sections: songs.map((song) => song.sections.length).join(' ') });
   return failed;
@@ -728,11 +733,22 @@ export const skipStage = () => {
 
 /** The music goes together with the stages, so it also waits out a pause. */
 function followMusic() {
-  const now = stageNow();
-  const song = now?.stage.song;
-  if (!song || now.done) music.stop();
+  const now = songNow();
+  if (!now) music.stop();
   else if (state.speed === 0 || state.paused || ending) music.pause();
-  else music.play(song.file, song.from + now.stage.goal.value - now.left).catch((e) => Sentry.logger.warn('no music', { cause: cause(e) }));
+  else {
+    music.play(now.file, now.seconds).catch((e) => {
+      Sentry.logger.warn('no music', { cause: cause(e) });
+      if (videoOf(now.file)) set({ message: 'YouTube nie pozwala odtworzyć tu tego utworu.' });
+    });
+  }
+}
+
+/** What should be heard now, and from which second. */
+function songNow(workout = state.workout) {
+  const now = workout && progress(workout, state.speed);
+  const song = now?.stage.song;
+  return song && !now.done ? { ...song, seconds: song.from + now.stage.goal.value - now.left } : null;
 }
 
 function nextStage() {
@@ -876,7 +892,10 @@ function onTreadmillData(received: ftms.TreadmillData) {
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(finishWorkout, state.paused ? 1_800_000 : 300_000);
     const added = addToWorkout(workout, state.workout ? before : rest ?? {}, data, speed > 0 ? state.hr : null, seconds);
-    const next = state.slowPause && workout.plan ? restInStage(workout, added) : added;
+    const song = speed > 0 ? songNow(workout) : null;
+    const waiting = !!song && music.isBehind(song.file, song.seconds);
+    if (waiting !== state.waiting) set({ waiting });
+    const next = (state.slowPause || waiting) && workout.plan ? restInStage(workout, added) : added;
     if (next.kcalSteps !== workout.kcalSteps) {
       const { treadmill } = state.devices;
       if (treadmill) setSettings({ devices: { ...state.devices, treadmill: { ...treadmill, kcalSteps: next.kcalSteps } } });

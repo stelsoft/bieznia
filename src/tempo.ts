@@ -98,18 +98,20 @@ export function sections(loudness: number[], seconds: number): Section[] {
   }));
 }
 
-/** `file` is the name of the copy kept by the app. */
+/** `file` is the name of the copy kept by the app, or a video (youtube.ts). No sections: the tempo is unknown. */
 export type Song = { file: string; name: string; seconds: number; sections: Section[] };
 
 /** The belt speed for a step on each beat. People lengthen their steps as they make them faster, so it grows with the square. */
 const speedFor = (bpm: number, at120: number) => at120 * (bpm / 120) ** 2;
 
-/** One stage for each part of a song with its own speed. */
+/** One stage for each part of a song with its own speed. A song without a known tempo keeps the speed of the one before. */
 export function musicPlan(songs: Song[], at120: number, limit: number, range: SpeedRange): Plan {
+  const fit = (bpm: number) => clampSpeed(Math.min(limit, speedFor(bpm, at120)), range);
+  let speed = fit(120);
   const stages = songs.flatMap(({ file, name, seconds, sections: parts }) => {
     const own: Stage[] = [];
-    for (const { from, seconds: length, bpm } of parts) {
-      const speed = clampSpeed(Math.min(limit, speedFor(bpm, at120)), range);
+    for (const { from, seconds: length, bpm } of parts.length ? parts : [{ from: 0, seconds, bpm: null }]) {
+      if (bpm) speed = fit(bpm);
       const [start, end] = [Math.round(from), Math.round(Math.min(seconds, from + length))];
       const last = own.at(-1);
       if (last?.speed === speed) last.goal = { kind: 'duration', value: end - last.song!.from };

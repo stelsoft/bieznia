@@ -78,7 +78,8 @@ export function songText({ file, seconds, sections }: Song, plan: Plan | null) {
     return low === high ? text(low) : `${text(low)}–${text(high)}`;
   };
   const speeds = plan?.stages.filter(({ song }) => song?.file === file).map(({ speed }) => speed) ?? [];
-  return `${clock(seconds)} · ${range(sections.map(({ bpm }) => bpm), String)}/min · ${range(speeds, decimal)} km/h`;
+  const tempo = sections.length ? `${range(sections.map(({ bpm }) => bpm), String)}/min` : 'tempo nieznane';
+  return `${clock(seconds)} · ${tempo} · ${range(speeds, decimal)} km/h`;
 }
 
 /** km/h */

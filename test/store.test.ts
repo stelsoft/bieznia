@@ -9,7 +9,7 @@ const ble = { on: {} as Record<string, Handler>, writes: [] as string[], failWri
 type Shown = { start: number; stopped: number | null; speed: string; distance: string; heart: string } | null;
 const lockScreen: Shown[] = [];
 const sounds: string[] = [];
-const files = { settings: '', picked: null as { file: string; name: string } | null, removed: [] as string[], music: '', songs: [] as object[] };
+const files = { settings: '', picked: null as { file: string; name: string } | null, removed: [] as string[], music: '', songs: [] as object[], behind: false };
 Object.assign(globalThis, { ble, lockScreen, sounds, files });
 
 const STUBS: Record<string, string> = {
@@ -21,6 +21,7 @@ const STUBS: Record<string, string> = {
     export const play = async (file, seconds) => { files.music = file + ' ' + seconds; };
     export const pause = () => { files.music = 'pause'; };
     export const stop = () => { files.music = 'stop'; };
+    export const isBehind = () => files.behind;
     export const removeSong = ({ file }) => { files.removed.push(file); };
     export const pickSongs = async () => ({ songs: files.songs, failed: [] });`,
   expo: `export const requireOptionalNativeModule = () => ({
@@ -1102,10 +1103,23 @@ test('training with music: songs follow the stages, wait out a pause and end wit
   store.skipStage();
   at(65);
   assert.match(files.music, /^b\.mp3 [01]$/);
+  // A video that loads or shows an ad: the stage waits for it, the workout does not.
+  const left = () => progress(store.useStore().workout!, 3)!.left;
+  const [before, { duration }] = [left(), store.useStore().workout!];
+  files.behind = true;
+  at(66);
+  at(67);
+  assert.equal(left(), before);
+  assert.equal(store.useStore().workout!.duration, duration + 2);
+  assert.equal(store.useStore().waiting, true);
+  files.behind = false;
+  at(68);
+  assert.equal(left(), before - 1);
+  assert.equal(store.useStore().waiting, false);
   store.setSongs(store.useStore().songs.slice(1));
   assert.equal(files.removed.at(-1), 'a.mp3');
   store.stop();
   answer(HALT, OK);
-  at(65, 0);
+  at(68, 0);
   assert.equal(files.music, 'stop');
 });

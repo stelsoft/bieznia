@@ -20,6 +20,8 @@ import {
 import * as store from './src/store';
 import { useStore, type Role } from './src/store';
 import { isUpsideDown } from './src/tilt';
+import { listOf, videoOf } from './src/youtube';
+import { YouTube } from './src/YouTube';
 import {
   FIRST_LENGTHS, FIRST_STAGE, GOAL_KINDS, movedGoal, progress, stageResults, WARNING,
   GOAL_STEPS, type Goal, type HourGoal, type Plan, type Stage, type Workout,
@@ -100,6 +102,9 @@ function Main() {
   const message = BLUETOOTH[s.bluetooth] ?? s.message;
   const now = s.workout && progress(s.workout, s.speed);
   const changing = !!now?.next && now.seconds <= WARNING;
+  // From the countdown of the belt on, so that the player is ready for the first song.
+  const plan = s.workout ? s.workout.plan : running ? s.plan : null;
+  const video = !now?.done && !!plan?.stages.some(({ song }) => song && videoOf(song.file));
   // A goal can be set on a moving belt too. A training with stages has its own.
   const canAim = !now && !!s.workout && (moving || s.paused);
   const [aiming, setAiming] = useState<Goal['kind'] | null>(null);
@@ -109,17 +114,19 @@ function Main() {
     if (!canAim) setAiming(null);
   }, [canAim]);
 
+  // The video would stop with the screen.
+  const keepAwake = s.keepAwake || video;
   useEffect(() => {
-    if (!s.keepAwake) return;
+    if (!keepAwake) return;
     activateKeepAwakeAsync().catch(() => {});
     return () => {
       deactivateKeepAwake().catch(() => {});
     };
-  }, [s.keepAwake]);
+  }, [keepAwake]);
 
   const [dimmed, setDimmed] = useState(false);
   const [touches, setTouches] = useState(0);
-  const dimAfter = s.keepAwake && !sheet && !devicesOpen ? s.dimAfter : 0;
+  const dimAfter = s.keepAwake && !sheet && !devicesOpen && !video ? s.dimAfter : 0;
   // Every touch, every new message, the goal reached and each change of a stage light the screen up again.
   useEffect(() => {
     setDimmed(false);
@@ -190,7 +197,7 @@ function Main() {
       )}
     </>
   );
-  const smallStats = low && !!message;
+  const smallStats = video ? low || landscape || !!message : low && !!message;
   const goalOf = (kind: Goal['kind']) => {
     const onPress = () => {
       setAimBy('more');
@@ -305,23 +312,30 @@ function Main() {
                 <View style={[styles.tile, styles.strip, styles.menuLow, aiming && styles.behind]}><Status role="treadmill" label="Bieżnia" /></View>
               )}
             </View>
-            <View style={[styles.fill, styles.wide]}>
+            {video && (
+              <View style={[styles.fill, styles.wide]}>
+                <View style={[styles.row, styles.side]}>{time}{distance}</View>
+                <View style={[styles.row, styles.side]}>{kcal}{heart}</View>
+              </View>
+            )}
+            {video && <YouTube style={styles.videoWide} />}
+            {!video && <View style={[styles.fill, styles.wide]}>
               {time}
               {distance}
               {!now && <View style={[styles.row, styles.menuLow]}>{auto}</View>}
-            </View>
-            <View style={[styles.fill, styles.narrow]}>
+            </View>}
+            {!video && <View style={[styles.fill, styles.narrow]}>
               {favorites}
               {!now && (
                 <View style={[styles.tile, styles.strip, styles.menuLow]}><Status role="band" label="Opaska" /></View>
               )}
-            </View>
-            <View style={[styles.fill, styles.wide]}>
+            </View>}
+            {!video && <View style={[styles.fill, styles.wide]}>
               {kcal}
               {heart}
               {!now && <View style={[styles.row, styles.menuLow]}>{devices}{settings}</View>}
               {!now && <DevicesMenu upwards open={devicesOpen} onPress={setSheet} />}
-            </View>
+            </View>}
             <View style={styles.fill}>
               <View style={[styles.fill, styles.upwards]}>{adjust}</View>
               {!now && <View style={[styles.tile, styles.strip, styles.menuLow]}>{limits}</View>}
@@ -331,24 +345,30 @@ function Main() {
         </View>
       ) : (
         <View key="portrait" style={styles.fill}>
-          {now ? <StagePanel low={low} /> : (
-            <View style={[styles.row, low ? styles.menuLow : styles.menu]}>
+          {now ? <StagePanel low={low || video} /> : (
+            <View style={[styles.row, low || video ? styles.menuLow : styles.menu]}>
               {auto}
               {devices}
               {settings}
             </View>
           )}
           {messageTile}
+          {video && <YouTube style={{ height: Math.max(200, ((width - insets.paddingLeft - insets.paddingRight) * 9) / 16) }} />}
           <View style={[styles.row, styles.side]}>
             {time}
             {distance}
+            {video && low && kcal}
+            {video && low && heart}
           </View>
-          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{adjust}</View>
-          <View style={[styles.row, styles.side]}>
-            {kcal}
-            {heart}
-          </View>
-          <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>
+          <View style={[styles.row, low || video ? styles.controlsLow : styles.controls]}>{adjust}</View>
+          {!(video && low) && (
+            <View style={[styles.row, styles.side]}>
+              {kcal}
+              {heart}
+            </View>
+          )}
+          {/* The video takes their place, the music sets the speed then. */}
+          {!video && <View style={[styles.row, low ? styles.controlsLow : styles.controls]}>{favorites}</View>}
           <View style={[styles.tile, styles.strip]}>
             <Status role="treadmill" label="Bieżnia" />
             <Status role="band" label="Opaska" />
@@ -356,7 +376,7 @@ function Main() {
           </View>
           {aiming && <GoalPopup kind={aiming} by={aimBy} setBy={setAimBy} style={low ? styles.popupLow : styles.popup} onClose={() => setAiming(null)} />}
           {/* At the bottom, where the thumb of either hand gets to. */}
-          <View style={[styles.row, low ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
+          <View style={[styles.row, low || video ? styles.controlsLow : styles.mainRow]}>{mainButtons}</View>
           {!now && <DevicesMenu open={devicesOpen} low={low} onPress={setSheet} />}
         </View>
       )}
@@ -376,9 +396,9 @@ function StagePanel({ low, wide }: {
   /** On a phone on its side the button is over the clock, away from the other buttons. */
   wide?: boolean;
 }) {
-  const { workout, speed, pending, paused, auto, hr } = useStore();
+  const { workout, speed, pending, paused, auto, hr, waiting } = useStore();
   const now = progress(workout!, speed)!;
-  const doing = now.stage.by === 'speed' || speed === 0 ? undefined : !auto ? 'ręcznie' : hr === null ? 'brak tętna' : undefined;
+  const doing = waiting ? 'czekam na YouTube' : now.stage.by === 'speed' || speed === 0 ? undefined : !auto ? 'ręcznie' : hr === null ? 'brak tętna' : undefined;
   const { title, note } = stageText(workout!, speed, doing)!;
   const lit = useBlink(now.done);
   const ending = !!now.next && now.seconds <= WARNING;
@@ -1076,17 +1096,30 @@ function MusicEditor({ onClose }: { onClose: () => void }) {
   const plan = store.planFromMusic();
   const [status, setStatus] = useState<string | null>(null);
   const [failed, setFailed] = useState<string[]>([]);
+  // The link to a playlist, null while nobody asked for one.
+  const [link, setLink] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   // The songs of a workout are being played, and counting the tempo would hold up the treadmill.
   const locked = status !== null || workout !== null;
-  const add = async () => {
-    setStatus('Otwieram pliki…');
+  const add = async (list?: string) => {
+    setStatus(list ? 'Otwieram playlistę…' : 'Otwieram pliki…');
     setFailed([]);
+    setNote(null);
     try {
-      setFailed(await store.addSongs((song, all) => setStatus(`Liczę tempo: ${song} z ${all}…`)));
+      const missing = await store.addSongs((song, all) => setStatus(`Liczę tempo: ${song} z ${all}…`), list);
+      setFailed(missing ?? []);
+      if (!missing) setNote('Nie udało się otworzyć playlisty. Sprawdź internet i to, czy w YouTube Music nie jest prywatna.');
+      else if (list) setLink(null);
     } catch (e) {
       Sentry.captureException(e);
     }
     setStatus(null);
+  };
+  const addList = () => {
+    const list = listOf(link!);
+    if (list) add(list);
+    else setNote('To nie jest link do playlisty.');
   };
   const tool = (text: string, label: string, onPress?: () => void) => (
     <Tile style={styles.tool} label={label} disabled={locked || !onPress} onPress={onPress ?? (() => {})}>
@@ -1094,8 +1127,8 @@ function MusicEditor({ onClose }: { onClose: () => void }) {
     </Tile>
   );
   return (
-    <Sheet title="Trening z muzyki" onClose={onClose}>
-      <ScrollView contentContainerStyle={styles.settings}>
+    <Sheet title="Trening z muzyki" upright={typing} onClose={onClose}>
+      <ScrollView contentContainerStyle={styles.settings} keyboardShouldPersistTaps="handled">
         <Text style={styles.hint}>
           Prędkość podąża za tempem utworu, tak żeby kroki wypadały w rytm. Najwyżej do limitu AUTO: {decimal(limit)} km/h.
         </Text>
@@ -1114,13 +1147,49 @@ function MusicEditor({ onClose }: { onClose: () => void }) {
             {tool('✕', `Usuń: ${song.name}`, () => store.setSongs(songs.filter((other) => other !== song)))}
           </View>
         ))}
-        <Tile style={styles.actionLow} label="Dodaj utwory" busy={status !== null} disabled={locked} onPress={add}>
-          <Text style={styles.actionText}>{status ?? '+ Utwory'}</Text>
-        </Tile>
+        {songs.some(({ sections }) => !sections.length) && (
+          <Text style={styles.hint}>Utwór z nieznanym tempem nie zmienia prędkości.</Text>
+        )}
+        {link === null ? (
+          <>
+            <Tile style={styles.actionLow} label="Dodaj pliki" busy={status !== null} disabled={locked} onPress={() => add()}>
+              <Text style={styles.actionText}>{status ?? '+ Pliki'}</Text>
+            </Tile>
+            <Tile style={styles.actionLow} label="Dodaj playlistę YouTube" disabled={locked} onPress={() => setLink('')}>
+              <Text style={styles.actionText}>+ Playlista YouTube</Text>
+            </Tile>
+          </>
+        ) : (
+          <>
+            {status !== null && <YouTube style={styles.video} />}
+            <TextInput
+              style={[styles.input, styles.name]} accessibilityLabel="Link do playlisty" placeholder="Wklej link do playlisty"
+              placeholderTextColor={colors.muted} value={link} editable={!locked} autoFocus autoCapitalize="none" autoCorrect={false}
+              keyboardType="url" returnKeyType="done" onChangeText={setLink} onSubmitEditing={addList}
+              onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+            />
+            <Text style={styles.hint}>
+              W YouTube Music: playlista, Udostępnij, Kopiuj link. Musi być publiczna albo niepubliczna, prywatnej nie widać.
+              Film gra na ekranie treningu, więc aplikacja musi być otwarta. Mogą pojawić się reklamy, także z YouTube Premium.
+            </Text>
+            <View style={styles.row}>
+              <Tile style={[styles.side, styles.actionLow]} label="Anuluj" disabled={status !== null} onPress={() => { setLink(null); setNote(null); }}>
+                <Text style={styles.actionText}>Anuluj</Text>
+              </Tile>
+              <Tile
+                style={[styles.wide, styles.actionLow]} label="Pobierz playlistę" busy={status !== null} disabled={locked || !link.trim()}
+                onPress={addList}
+              >
+                <Text style={styles.actionText} numberOfLines={1} adjustsFontSizeToFit>{status ?? 'Dodaj playlistę'}</Text>
+              </Tile>
+            </View>
+          </>
+        )}
+        {note && <Text style={styles.hint} accessibilityLiveRegion="polite">{note}</Text>}
         {workout && <Text style={styles.hint}>Listę zmienisz po treningu.</Text>}
         {failed.length > 0 && (
           <Text style={styles.hint} accessibilityLiveRegion="polite">
-            Nie udało się odczytać: {failed.join(', ')}. Pliki z Apple Music i Spotify są zabezpieczone.
+            Nie udało się dodać: {failed.join(', ')}. Pliki z Apple Music i Spotify są zabezpieczone, a część filmów działa tylko w YouTube.
           </Text>
         )}
       </ScrollView>
@@ -1670,6 +1739,9 @@ const styles = StyleSheet.create({
   result: { color: colors.text, fontSize: 16, fontFamily: fonts.medium },
   busyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sound: { gap: 12 },
+  // YouTube allows no smaller player than 200×200.
+  video: { height: 200 },
+  videoWide: { flex: 2.55, minWidth: 200 },
   song: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 0 },
   itemText: { color: colors.text, fontSize: 18, fontFamily: fonts.bold },
 });
